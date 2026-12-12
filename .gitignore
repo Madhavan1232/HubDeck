@@ -1,0 +1,65 @@
+# Node.js
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Rust
+target/
+**/*.rs.bk
+
+# Android and Gradle
+.gradle/
+build/
+local.properties
+.kotlin/
+.cxx/
+*.apk
+*.aab
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Keys and certificates
+keys/
+certs/
+certificates/
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.p12
+*.jks
+*.keystore
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Logs and temporary files
+*.log
+*.tmp
+temp/
+work/
+
+# Operating system files
+Thumbs.db
+Desktop.ini
+.DS_Store
