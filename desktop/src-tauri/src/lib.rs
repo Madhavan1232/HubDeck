@@ -4,23 +4,34 @@ mod platform {
     pub mod windows_bluetooth;
 }
 
-use devices::DeviceRegistry;
+use devices::{BluetoothPlatform, DeviceRegistry};
 use serde::Serialize;
+use std::sync::Arc;
+use tauri::Emitter;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DeviceListResponse {
     devices: Vec<devices::Device>,
+    diagnostics: Vec<devices::DeviceConnectionLog>,
+    adapter_state: devices::BluetoothAdapterState,
+    empty_message: String,
 }
 
 #[tauri::command]
 async fn list_bluetooth_devices() -> Result<DeviceListResponse, String> {
     #[cfg(windows)]
-    let registry = {
+    let (registry, adapter_state) = {
         let platform = platform::windows_bluetooth::WindowsBluetoothPlatform;
-        tauri::async_runtime::spawn_blocking(move || DeviceRegistry::from_platform(&platform))
-            .await
-            .map_err(|error| format!("Bluetooth enumeration worker failed: {error}"))??
+        tauri::async_runtime::spawn_blocking(move || {
+            let state = platform.adapter_state();
+            if state != devices::BluetoothAdapterState::On {
+                return Ok((DeviceRegistry::default(), state));
+            }
+            DeviceRegistry::from_platform(&platform).map(|registry| (registry, state))
+        })
+        .await
+        .map_err(|error| format!("Bluetooth enumeration worker failed: {error}"))??
     };
 
     #[cfg(not(windows))]
@@ -28,15 +39,49 @@ async fn list_bluetooth_devices() -> Result<DeviceListResponse, String> {
         return Err("Bluetooth enumeration is currently supported on Windows only".into());
 
     Ok(DeviceListResponse {
-        devices: registry.devices().to_vec(),
+        devices: registry.connected_devices(),
+        diagnostics: registry.connection_logs(),
+        empty_message: if adapter_state == devices::BluetoothAdapterState::On
+            && !registry.devices().is_empty()
+        {
+            "No connected devices".to_owned()
+        } else {
+            adapter_state.empty_message().to_owned()
+        },
+        adapter_state,
     })
+}
+
+#[tauri::command]
+async fn start_bluetooth_watchers(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let platform = platform::windows_bluetooth::WindowsBluetoothPlatform;
+        let app_handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            platform.start_watchers(Arc::new(move || {
+                let _ = app_handle.emit("bluetooth-devices-updated", ());
+            }))
+        })
+        .await
+        .map_err(|error| format!("Bluetooth watcher worker failed: {error}"))?
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Bluetooth watchers are currently supported on Windows only".into())
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![list_bluetooth_devices])
+        .invoke_handler(tauri::generate_handler![
+            list_bluetooth_devices,
+            start_bluetooth_watchers
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

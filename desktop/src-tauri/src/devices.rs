@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -18,6 +19,26 @@ pub enum ConnectionState {
     Connected,
     Disconnected,
     Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BluetoothAdapterState {
+    On,
+    Off,
+    NoAdapter,
+    Unavailable,
+}
+
+impl BluetoothAdapterState {
+    pub fn empty_message(self) -> &'static str {
+        match self {
+            Self::On => "No connected devices",
+            Self::Off => "Bluetooth is turned off",
+            Self::NoAdapter => "No Bluetooth adapter found",
+            Self::Unavailable => "Bluetooth status unavailable",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -41,8 +62,28 @@ pub struct Device {
     pub paired: bool,
     pub connection_state: ConnectionState,
     pub connection_state_reason: Option<String>,
+    pub connection_diagnostics: Vec<EndpointConnectionDiagnostics>,
     pub battery_percent: Option<u8>,
     pub is_selected: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndpointConnectionDiagnostics {
+    pub transport: BluetoothTransport,
+    pub bluetooth_device_connection_status: String,
+    pub bluetooth_le_device_connection_status: String,
+    pub is_connected: Option<bool>,
+    pub pnp_node_connected: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceConnectionLog {
+    pub name: String,
+    pub connection_state: ConnectionState,
+    pub reason: Option<String>,
+    pub endpoints: Vec<EndpointConnectionDiagnostics>,
 }
 
 /// A single transport-specific observation returned by the Windows Bluetooth API.
@@ -58,6 +99,7 @@ pub struct BluetoothObservation {
     pub paired: bool,
     pub connection_state: ConnectionState,
     pub connection_state_reason: Option<String>,
+    pub connection_diagnostics: EndpointConnectionDiagnostics,
     /// Raw platform reading. The registry validates this and only retains it
     /// for connected devices.
     pub battery_reading: Option<i32>,
@@ -65,7 +107,9 @@ pub struct BluetoothObservation {
 
 /// Boundary around native Windows APIs so domain logic can be tested with fakes.
 pub trait BluetoothPlatform: Send + Sync {
+    fn adapter_state(&self) -> BluetoothAdapterState;
     fn enumerate_paired_devices(&self) -> Result<Vec<BluetoothObservation>, String>;
+    fn start_watchers(&self, on_change: Arc<dyn Fn() + Send + Sync>) -> Result<(), String>;
 }
 
 #[derive(Default)]
@@ -90,6 +134,9 @@ impl DeviceRegistry {
                         device.transports.push(observation.transport);
                     }
                     device.paired |= observation.paired;
+                    device
+                        .connection_diagnostics
+                        .push(observation.connection_diagnostics);
                     let observed_battery = usable_battery_percent(
                         observation.connection_state,
                         observation.battery_reading,
@@ -118,6 +165,7 @@ impl DeviceRegistry {
                             paired: observation.paired,
                             connection_state: observation.connection_state,
                             connection_state_reason: observation.connection_state_reason,
+                            connection_diagnostics: vec![observation.connection_diagnostics],
                             battery_percent: usable_battery_percent(
                                 observation.connection_state,
                                 observation.battery_reading,
@@ -129,13 +177,41 @@ impl DeviceRegistry {
             }
         }
 
-        let mut devices: Vec<_> = devices.into_values().collect();
+        let mut devices: Vec<_> = devices
+            .into_values()
+            .map(|mut device| {
+                if device.connection_state != ConnectionState::Connected {
+                    device.battery_percent = None;
+                }
+                device
+            })
+            .collect();
         devices.sort_by(|left, right| left.id.0.cmp(&right.id.0));
         Self { devices }
     }
 
     pub fn devices(&self) -> &[Device] {
         &self.devices
+    }
+
+    pub fn connected_devices(&self) -> Vec<Device> {
+        self.devices
+            .iter()
+            .filter(|device| device.connection_state == ConnectionState::Connected)
+            .cloned()
+            .collect()
+    }
+
+    pub fn connection_logs(&self) -> Vec<DeviceConnectionLog> {
+        self.devices
+            .iter()
+            .map(|device| DeviceConnectionLog {
+                name: device.name.clone(),
+                connection_state: device.connection_state,
+                reason: device.connection_state_reason.clone(),
+                endpoints: device.connection_diagnostics.clone(),
+            })
+            .collect()
     }
 
     /// Dashboard selection logic is kept pure so it can be tested before the
@@ -188,8 +264,14 @@ mod tests {
     }
 
     impl BluetoothPlatform for FakeBluetoothPlatform {
+        fn adapter_state(&self) -> BluetoothAdapterState {
+            BluetoothAdapterState::On
+        }
         fn enumerate_paired_devices(&self) -> Result<Vec<BluetoothObservation>, String> {
             Ok(self.observations.clone())
+        }
+        fn start_watchers(&self, _on_change: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+            Ok(())
         }
     }
 
@@ -208,6 +290,13 @@ mod tests {
             paired: true,
             connection_state,
             connection_state_reason: None,
+            connection_diagnostics: EndpointConnectionDiagnostics {
+                transport,
+                bluetooth_device_connection_status: "not applicable".into(),
+                bluetooth_le_device_connection_status: "not applicable".into(),
+                is_connected: None,
+                pnp_node_connected: None,
+            },
             battery_reading: None,
         }
     }
@@ -347,6 +436,10 @@ mod tests {
         item.battery_reading = Some(72);
         let registry = DeviceRegistry::from_observations(vec![item]);
         assert_eq!(registry.devices()[0].battery_percent, None);
+        assert!(
+            registry.connected_devices().is_empty(),
+            "paired device with cached battery is hidden"
+        );
     }
 
     #[test]
@@ -361,5 +454,25 @@ mod tests {
         item.battery_reading = Some(72);
         let registry = DeviceRegistry::from_observations(vec![item]);
         assert_eq!(registry.devices()[0].battery_percent, Some(72));
+    }
+
+    #[test]
+    fn adapter_states_have_required_empty_messages() {
+        assert_eq!(
+            BluetoothAdapterState::On.empty_message(),
+            "No connected devices"
+        );
+        assert_eq!(
+            BluetoothAdapterState::Off.empty_message(),
+            "Bluetooth is turned off"
+        );
+        assert_eq!(
+            BluetoothAdapterState::NoAdapter.empty_message(),
+            "No Bluetooth adapter found"
+        );
+        assert_eq!(
+            BluetoothAdapterState::Unavailable.empty_message(),
+            "Bluetooth status unavailable"
+        );
     }
 }

@@ -123,7 +123,11 @@ Continue Phase 0 technical validation from the product plan after Android build/
 
 ## Phase 1 progress note
 
-On branch `phase-1`, the temporary paired-device verification command was replaced by a testable device model and Bluetooth platform trait. The live enumerator reads `BluetoothDevice.ConnectionStatus` / `BluetoothLEDevice.ConnectionStatus` and corroborates it with current PnP devnode state matched by Bluetooth address; it uses `System.Devices.Aep.IsConnected` only as a fallback. A stale AEP `Connected` value without a current device-node confirmation is reported as `unknown`, and conflicting live sources are also reported as `unknown`. This replaces the original smoke-test implementation documented above. Milestone 1 checks and commit are recorded in Git history.
+On branch `phase-1`, the temporary paired-device verification command was replaced by a testable device model and Bluetooth platform trait. Each refresh reads `System.Devices.Aep.IsConnected` and attempts the transport-specific Bluetooth connection API. A current AEP true value is used when Windows does not materialize a Classic/BLE device object; a transport Connected value requires AEP true, while AEP false prevents an endpoint from remaining Connected. PnP nodes and battery values do not establish connection state. The UI shows connected devices only and hides local API diagnostics. DeviceWatcher and radio state events trigger fresh reads as milestone 2 work. The Windows Settings comparison of the Nord Buds battery remains pending because Bluetooth was off during that inspection.
+
+## Phase 1 milestone 2 watcher implementation
+
+The Windows platform trait now starts paired Classic and BLE `DeviceWatcher`s and subscribes to Added, Updated, and Removed events, plus `Radio.StateChanged`. The Tauri app debounces these notifications and performs a fresh radio/device read. Automated Rust and frontend checks passed during implementation; physical live-update verification is still pending.
 
 ## Phase 1b battery note
 

@@ -140,8 +140,15 @@ support every feature in its category.
 
 ### 3.1 Connection-state definitions
 
--   **Connected:** HubDeck has evidence of an active connection or
-    authenticated session.
+-   **Connected:** For Bluetooth, the current refresh reads
+    `System.Devices.Aep.IsConnected=true` from the current Windows device
+    information result. When a corresponding
+    `BluetoothDevice.ConnectionStatus` or
+    `BluetoothLEDevice.ConnectionStatus` is available, it must not report
+    Disconnected; a Connected transport result also requires AEP true.
+    Pairing, a present PnP node, and cached battery data are never
+    connection evidence. A failed or conflicting current read does not
+    preserve a previous Connected state.
 -   **Paired:** A Bluetooth trust/pairing relationship exists, but an
     active connection is not confirmed.
 -   **Disconnected:** A previously known device is not currently
@@ -153,9 +160,15 @@ support every feature in its category.
 -   **Unavailable capability:** The capability is unsupported, not
     exposed, or permission has not been granted.
 
-The default dashboard displays **Connected** devices only. A separate
-device-history/settings view may show previously paired or known
-devices, clearly labelled as not currently connected.
+Every device screen, including Manage Devices, displays only devices
+confirmed connected in the current refresh. Saved selection is retained
+internally while a device is disconnected, so it can reappear selected
+when it reconnects. The dashboard further filters to devices that are
+both selected and currently connected. Battery is shown only for a
+currently connected device with a valid 0–100 reading; otherwise it is
+unavailable. On manual refresh, HubDeck checks the Bluetooth radio first
+and reports Bluetooth off, no adapter, unreadable status, or no connected
+devices as appropriate.
 
 ### 3.2 Discovery boundary
 
@@ -233,10 +246,31 @@ status rather than pretending the device is live.
 -   Show connection changes in real time.
 -   Clearly identify data that is unavailable or stale.
 
+#### 5.1.1 Manage Devices
+
+-   Show only devices confirmed connected in the current refresh; paired
+    or previously connected devices are hidden.
+-   Let the user select devices with checkboxes and mark newly discovered
+    entries with a **New** label.
+-   Persist selection across restarts and retain it internally while a
+    device is disconnected, so it returns selected when connected again.
+-   The dashboard shows only devices that are both selected and currently
+    connected.
+-   Display battery only for connected devices with a valid 0–100 value;
+    otherwise show **Battery unavailable**.
+-   Refresh Devices re-reads the Bluetooth radio state. When Bluetooth is
+    off, no adapter is present, or status is unreadable, show the matching
+    explanatory empty state without device cards or battery values.
+
 ### 5.2 Bluetooth management
 
 -   Enumerate supported Bluetooth devices through Windows APIs.
 -   Monitor device arrival/removal and connection/property changes.
+-   Use Windows `DeviceWatcher` Added, Updated, and Removed events for
+    paired Classic and BLE endpoints, and `Radio.StateChanged` for
+    Bluetooth adapter on/off changes. Event handlers trigger a fresh
+    enumeration and radio read; they do not treat the event itself as a
+    connected-state value.
 -   Distinguish Bluetooth Classic from Bluetooth Low Energy.
 -   Use GATT only for services/characteristics actually exposed by the
     device.

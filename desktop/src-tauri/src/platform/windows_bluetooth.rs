@@ -1,9 +1,15 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use windows::Devices::Bluetooth::GenericAttributeProfile::GattCommunicationStatus;
 use windows::Devices::Bluetooth::{
     BluetoothCacheMode, BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice,
 };
-use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationCollection};
-use windows::Foundation::IPropertyValue;
+use windows::Devices::Enumeration::{
+    DeviceInformation, DeviceInformationCollection, DeviceInformationUpdate, DeviceWatcher,
+};
+use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+use windows::Foundation::{IPropertyValue, TypedEventHandler};
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_DEVNODE_STATUS_FLAGS, CM_GETIDLIST_FILTER_PRESENT, CM_Get_DevNode_PropertyW,
@@ -16,8 +22,11 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUnini
 use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
 use windows_collections::{IIterable, IMapView};
 
+static WATCHERS_RUNNING: AtomicBool = AtomicBool::new(false);
+
 use crate::devices::{
-    BluetoothObservation, BluetoothPlatform, BluetoothTransport, ConnectionState,
+    BluetoothAdapterState, BluetoothObservation, BluetoothPlatform, BluetoothTransport,
+    ConnectionState, EndpointConnectionDiagnostics,
 };
 
 pub struct WindowsBluetoothPlatform;
@@ -31,6 +40,15 @@ impl Drop for WinRtApartment {
 }
 
 impl BluetoothPlatform for WindowsBluetoothPlatform {
+    fn adapter_state(&self) -> BluetoothAdapterState {
+        match read_bluetooth_radio_state() {
+            Ok(Some(true)) => BluetoothAdapterState::On,
+            Ok(Some(false)) => BluetoothAdapterState::Off,
+            Ok(None) => BluetoothAdapterState::NoAdapter,
+            Err(()) => BluetoothAdapterState::Unavailable,
+        }
+    }
+
     fn enumerate_paired_devices(&self) -> Result<Vec<BluetoothObservation>, String> {
         unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
             .map_err(|error| format!("Windows Runtime initialization failed: {error}"))?;
@@ -54,6 +72,169 @@ impl BluetoothPlatform for WindowsBluetoothPlatform {
         )?;
         Ok(observations)
     }
+
+    fn start_watchers(&self, on_change: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        if WATCHERS_RUNNING
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Ok(());
+        }
+
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
+        let thread_result = std::thread::Builder::new()
+            .name("hubdeck-bluetooth-watchers".into())
+            .spawn(move || {
+                if let Err(error) = unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
+                    WATCHERS_RUNNING.store(false, Ordering::Release);
+                    let _ = ready_sender.send(Err(format!(
+                        "Windows Runtime initialization failed: {error}"
+                    )));
+                    return;
+                }
+                let _apartment = WinRtApartment;
+                match install_watchers(on_change) {
+                    Ok((_device_watchers, _radio_watchers)) => {
+                        let _ = ready_sender.send(Ok(()));
+                        loop {
+                            std::thread::park();
+                        }
+                    }
+                    Err(error) => {
+                        WATCHERS_RUNNING.store(false, Ordering::Release);
+                        let _ = ready_sender.send(Err(error));
+                    }
+                }
+            })
+            .map_err(|error| {
+                WATCHERS_RUNNING.store(false, Ordering::Release);
+                format!("Could not start Bluetooth watcher thread: {error}")
+            })?;
+        drop(thread_result);
+
+        ready_receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|error| format!("Bluetooth watchers did not start: {error}"))?
+    }
+}
+
+fn install_watchers(
+    on_change: Arc<dyn Fn() + Send + Sync>,
+) -> Result<(Vec<DeviceWatcher>, Vec<Radio>), String> {
+    let requested_properties: IIterable<HSTRING> = vec![
+        HSTRING::from("System.Devices.Aep.DeviceAddress"),
+        HSTRING::from("System.Devices.Aep.IsConnected"),
+    ]
+    .into();
+    let selectors = [
+        BluetoothDevice::GetDeviceSelectorFromPairingState(true)
+            .map_err(|error| format!("Could not create Classic watcher selector: {error}"))?,
+        BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)
+            .map_err(|error| format!("Could not create BLE watcher selector: {error}"))?,
+    ];
+
+    let mut device_watchers = Vec::with_capacity(selectors.len());
+    for selector in selectors {
+        let watcher = DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(
+            &selector,
+            &requested_properties,
+        )
+        .map_err(|error| format!("Could not create Bluetooth device watcher: {error}"))?;
+
+        let changed = on_change.clone();
+        watcher
+            .Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
+                move |_, _| {
+                    changed();
+                    Ok(())
+                },
+            ))
+            .map_err(|error| {
+                format!("Could not subscribe to Bluetooth device additions: {error}")
+            })?;
+
+        let changed = on_change.clone();
+        watcher
+            .Updated(
+                &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .map_err(|error| format!("Could not subscribe to Bluetooth device updates: {error}"))?;
+
+        let changed = on_change.clone();
+        watcher
+            .Removed(
+                &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .map_err(|error| {
+                format!("Could not subscribe to Bluetooth device removals: {error}")
+            })?;
+
+        watcher
+            .Start()
+            .map_err(|error| format!("Could not start Bluetooth device watcher: {error}"))?;
+        device_watchers.push(watcher);
+    }
+
+    let radios = Radio::GetRadiosAsync()
+        .map_err(|error| format!("Could not enumerate Bluetooth radios for watching: {error}"))?
+        .join()
+        .map_err(|error| format!("Could not read Bluetooth radios for watching: {error}"))?;
+    let mut radio_watchers = Vec::new();
+    for index in 0..radios
+        .Size()
+        .map_err(|error| format!("Could not read Bluetooth radio count: {error}"))?
+    {
+        let radio = radios
+            .GetAt(index)
+            .map_err(|error| format!("Could not read Bluetooth radio: {error}"))?;
+        if radio
+            .Kind()
+            .map_err(|error| format!("Could not read Bluetooth radio kind: {error}"))?
+            != RadioKind::Bluetooth
+        {
+            continue;
+        }
+        let changed = on_change.clone();
+        radio
+            .StateChanged(&TypedEventHandler::<Radio, IInspectable>::new(
+                move |_, _| {
+                    changed();
+                    Ok(())
+                },
+            ))
+            .map_err(|error| format!("Could not subscribe to Bluetooth radio changes: {error}"))?;
+        radio_watchers.push(radio);
+    }
+
+    Ok((device_watchers, radio_watchers))
+}
+
+fn read_bluetooth_radio_state() -> Result<Option<bool>, ()> {
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| ())?;
+    let _apartment = WinRtApartment;
+    let radios = Radio::GetRadiosAsync()
+        .map_err(|_| ())?
+        .join()
+        .map_err(|_| ())?;
+    let mut found = false;
+    for index in 0..radios.Size().map_err(|_| ())? {
+        let radio = radios.GetAt(index).map_err(|_| ())?;
+        if radio.Kind().map_err(|_| ())? == RadioKind::Bluetooth {
+            found = true;
+            match radio.State().map_err(|_| ())? {
+                RadioState::On => return Ok(Some(true)),
+                RadioState::Off | RadioState::Disabled => return Ok(Some(false)),
+                _ => {}
+            }
+        }
+    }
+    if found { Err(()) } else { Ok(None) }
 }
 
 fn collect_transport(
@@ -96,10 +277,30 @@ fn collect_transport(
         let bluetooth_address = property_string(&properties, "System.Devices.Aep.DeviceAddress")
             .and_then(parse_bluetooth_address);
         let aep_connected = property_bool(&properties, "System.Devices.Aep.IsConnected");
-        let direct_connection_state = read_bluetooth_connection_status(&id, transport);
+        let (
+            direct_connection_state,
+            bluetooth_device_connection_status,
+            bluetooth_le_device_connection_status,
+        ) = match transport {
+            BluetoothTransport::BluetoothClassic => {
+                let (state, diagnostic) = read_classic_connection_status(&id);
+                (state, diagnostic, "not applicable".to_owned())
+            }
+            BluetoothTransport::BluetoothLowEnergy => {
+                let (state, diagnostic) = read_ble_connection_status(&id);
+                (state, "not applicable".to_owned(), diagnostic)
+            }
+        };
         let pnp_connected = bluetooth_address.and_then(read_pnp_connection_state);
+        let connection_diagnostics = EndpointConnectionDiagnostics {
+            transport,
+            bluetooth_device_connection_status,
+            bluetooth_le_device_connection_status,
+            is_connected: aep_connected,
+            pnp_node_connected: pnp_connected,
+        };
         let (connection_state, connection_state_reason) =
-            resolve_connection_state(direct_connection_state, pnp_connected, aep_connected);
+            resolve_connection_state(direct_connection_state, aep_connected);
         let battery_reading = if connection_state == ConnectionState::Connected {
             match transport {
                 BluetoothTransport::BluetoothClassic => {
@@ -119,6 +320,7 @@ fn collect_transport(
             paired: true,
             connection_state,
             connection_state_reason,
+            connection_diagnostics,
             battery_reading,
         });
     }
@@ -140,64 +342,86 @@ fn property_string(properties: &IMapView<HSTRING, IInspectable>, key: &str) -> O
         .map(|value| value.to_string())
 }
 
-fn read_bluetooth_connection_status(
-    device_id: &HSTRING,
-    transport: BluetoothTransport,
-) -> Option<ConnectionState> {
-    let status = match transport {
-        BluetoothTransport::BluetoothClassic => BluetoothDevice::FromIdAsync(device_id)
-            .ok()?
-            .join()
-            .ok()?
-            .ConnectionStatus()
-            .ok()?,
-        BluetoothTransport::BluetoothLowEnergy => BluetoothLEDevice::FromIdAsync(device_id)
-            .ok()?
-            .join()
-            .ok()?
-            .ConnectionStatus()
-            .ok()?,
-    };
-    Some(match status {
+fn map_connection_status(status: BluetoothConnectionStatus) -> ConnectionState {
+    match status {
         BluetoothConnectionStatus::Connected => ConnectionState::Connected,
         BluetoothConnectionStatus::Disconnected => ConnectionState::Disconnected,
         _ => ConnectionState::Unknown,
-    })
+    }
+}
+
+fn diagnostic_status(status: BluetoothConnectionStatus) -> (Option<ConnectionState>, String) {
+    let state = map_connection_status(status);
+    (Some(state), format!("{state:?}"))
+}
+
+fn read_classic_connection_status(device_id: &HSTRING) -> (Option<ConnectionState>, String) {
+    match BluetoothDevice::FromIdAsync(device_id).and_then(|op| op.join()) {
+        Ok(device) => match device.ConnectionStatus() {
+            Ok(status) => diagnostic_status(status),
+            Err(error) => (
+                None,
+                format!("unavailable (HRESULT 0x{:08X})", error.code().0 as u32),
+            ),
+        },
+        Err(error) => (
+            None,
+            format!("unavailable (HRESULT 0x{:08X})", error.code().0 as u32),
+        ),
+    }
+}
+
+fn read_ble_connection_status(device_id: &HSTRING) -> (Option<ConnectionState>, String) {
+    match BluetoothLEDevice::FromIdAsync(device_id).and_then(|op| op.join()) {
+        Ok(device) => match device.ConnectionStatus() {
+            Ok(status) => diagnostic_status(status),
+            Err(error) => (
+                None,
+                format!("unavailable (HRESULT 0x{:08X})", error.code().0 as u32),
+            ),
+        },
+        Err(error) => (
+            None,
+            format!("unavailable (HRESULT 0x{:08X})", error.code().0 as u32),
+        ),
+    }
 }
 
 fn resolve_connection_state(
     direct_status: Option<ConnectionState>,
-    pnp_connected: Option<bool>,
     aep_connected: Option<bool>,
 ) -> (ConnectionState, Option<String>) {
-    if let Some(pnp_connected) = pnp_connected {
-        let pnp_state = if pnp_connected {
-            ConnectionState::Connected
-        } else {
-            ConnectionState::Disconnected
-        };
-        return match direct_status {
-            Some(direct_state @ (ConnectionState::Connected | ConnectionState::Disconnected))
-                if direct_state != pnp_state =>
-            {
-                (
-                    ConnectionState::Unknown,
-                    Some("Windows Bluetooth and PnP connection states disagree".into()),
-                )
-            }
-            _ => (pnp_state, None),
-        };
-    }
-    if let Some(state @ (ConnectionState::Connected | ConnectionState::Disconnected)) =
-        direct_status
-    {
-        return (state, None);
+    match direct_status {
+        Some(ConnectionState::Connected) if aep_connected == Some(true) => {
+            return (ConnectionState::Connected, None);
+        }
+        Some(ConnectionState::Disconnected) => return (ConnectionState::Disconnected, None),
+        Some(ConnectionState::Connected) => {
+            return (
+                ConnectionState::Unknown,
+                Some("Bluetooth reported Connected without current AEP confirmation".into()),
+            );
+        }
+        Some(ConnectionState::Unknown) => {
+            return (
+                ConnectionState::Unknown,
+                Some("Windows Bluetooth connection status is unknown".into()),
+            );
+        }
+        // Some Classic AEP IDs cannot be materialized as BluetoothDevice objects.
+        // The IsConnected property was read on the current DeviceInformation result;
+        // use that fresh value when the transport API has no status.
+        None => match aep_connected {
+            Some(true) => return (ConnectionState::Connected, None),
+            Some(false) => return (ConnectionState::Disconnected, None),
+            None => {}
+        },
     }
     match aep_connected {
         Some(false) => (ConnectionState::Disconnected, None),
         Some(true) => (
             ConnectionState::Unknown,
-            Some("Windows' cached AEP state was not corroborated by a live device node".into()),
+            Some("AEP IsConnected could not be read".into()),
         ),
         None => (
             ConnectionState::Unknown,
@@ -381,7 +605,7 @@ mod tests {
     #[test]
     fn disconnected_pnp_status_overrides_stale_aep_connected_value() {
         assert_eq!(
-            resolve_connection_state(None, Some(false), Some(true)).0,
+            resolve_connection_state(None, Some(false)).0,
             ConnectionState::Disconnected
         );
     }
@@ -389,15 +613,23 @@ mod tests {
     #[test]
     fn conflicting_live_sources_report_unknown() {
         let (state, reason) =
-            resolve_connection_state(Some(ConnectionState::Connected), Some(false), Some(true));
+            resolve_connection_state(Some(ConnectionState::Connected), Some(false));
         assert_eq!(state, ConnectionState::Unknown);
         assert!(reason.is_some());
     }
 
     #[test]
-    fn uncorroborated_aep_connected_value_is_not_trusted() {
+    fn current_aep_connected_value_is_used_when_transport_api_has_no_object() {
         assert_eq!(
-            resolve_connection_state(None, None, Some(true)).0,
+            resolve_connection_state(None, Some(true)).0,
+            ConnectionState::Connected
+        );
+    }
+
+    #[test]
+    fn disconnected_aep_never_lets_a_stale_endpoint_remain_connected() {
+        assert_eq!(
+            resolve_connection_state(Some(ConnectionState::Connected), Some(false)).0,
             ConnectionState::Unknown
         );
     }
@@ -405,12 +637,12 @@ mod tests {
     #[test]
     fn related_pnp_node_matches_by_bluetooth_address() {
         assert!(pnp_instance_id_matches_address(
-            r"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}\8&2eee4740&0&C4600A4EFDCC_C00000000",
-            0xC4600A4EFDCC,
+            r"BTHENUM\{0000111E-0000-1000-8000-00805F9B34FB}\8&12345678&0&A1B2C3D4E5F6_C00000000",
+            0xA1B2C3D4E5F6,
         ));
         assert!(!pnp_instance_id_matches_address(
-            r"BTHENUM\Dev_407218217D09\8&2eee4740&0&BluetoothDevice_407218217D09",
-            0xC4600A4EFDCC,
+            r"BTHENUM\Dev_112233445566\8&12345678&0&BluetoothDevice_112233445566",
+            0xA1B2C3D4E5F6,
         ));
     }
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { displayDeviceName } from "./lib/deviceLabel";
 import "./App.css";
 
@@ -15,12 +16,21 @@ type Device = {
   isSelected: boolean;
 };
 
-type DeviceListResponse = { devices: Device[] };
+type DeviceListResponse = {
+  devices: Device[];
+  adapterState: "on" | "off" | "noAdapter" | "unavailable";
+  emptyMessage: string;
+};
+
+function transportLabel(transports: Device["transports"]): string {
+  return transports.map((transport) => transport === "bluetoothClassic" ? "Bluetooth Classic" : "Bluetooth LE").join(" · ");
+}
 
 export default function App() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [emptyMessage, setEmptyMessage] = useState("No connected devices");
 
   const refreshDevices = useCallback(async () => {
     setLoading(true);
@@ -28,6 +38,7 @@ export default function App() {
     try {
       const result = await invoke<DeviceListResponse>("list_bluetooth_devices");
       setDevices(result.devices);
+      setEmptyMessage(result.emptyMessage);
     } catch (cause) {
       setError(typeof cause === "string" ? cause : "Bluetooth enumeration failed. Check Windows Bluetooth settings and retry.");
     } finally {
@@ -35,64 +46,104 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => { void refreshDevices(); }, [refreshDevices]);
   useEffect(() => {
-    void refreshDevices();
-  }, [refreshDevices]);
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
 
+    void listen("bluetooth-devices-updated", () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => { void refreshDevices(); }, 250);
+    }).then((stopListening) => {
+      if (cancelled) stopListening();
+      else unlisten = stopListening;
+    });
+    void invoke("start_bluetooth_watchers").catch((cause) => {
+      console.error("Could not start Bluetooth watchers", cause);
+    });
+
+    return () => {
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      unlisten?.();
+    };
+  }, [refreshDevices]);
   return (
-    <main className="page">
-      <header className="header">
-        <div>
-          <p className="eyebrow">Phase 1 · Windows foundation</p>
-          <h1>HubDeck — Bluetooth Devices</h1>
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#home" aria-label="HubDeck home">
+          <span className="brand-mark" aria-hidden="true"><span /></span>
+          <span>Hub<span>Deck</span></span>
+        </a>
+        <div className="topbar-actions">
+          <span className="platform-label"><span className="platform-dot" /> Windows desktop</span>
         </div>
-        <button className="refresh" type="button" onClick={() => void refreshDevices()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh Devices"}
-        </button>
       </header>
 
-      <section className="panel" aria-labelledby="bluetooth-devices-heading">
+      <section className="hero" id="home">
+        <div>
+          <p className="eyebrow">Your devices, at a glance</p>
+          <h1>Connected devices</h1>
+          <p className="hero-copy">See what’s connected to your Windows PC right now.</p>
+        </div>
+        <button className="refresh-button" type="button" onClick={() => void refreshDevices()} disabled={loading}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 7.4A6.5 6.5 0 0 0 4.7 5.5L3 7.2M3.2 3.8v3.5h3.5M3.8 12.6a6.5 6.5 0 0 0 11.5 1.9l1.7-1.7m-.2 3.4v-3.5h-3.5" /></svg>
+          {loading ? "Refreshing" : "Refresh devices"}
+        </button>
+      </section>
+
+      <section className="device-panel" aria-labelledby="device-panel-title">
         <div className="panel-heading">
           <div>
-            <p className="eyebrow">Windows Bluetooth</p>
-            <h2 id="bluetooth-devices-heading">Bluetooth Devices</h2>
+            <span className="section-kicker">OVERVIEW</span>
+            <h2 id="device-panel-title">Bluetooth</h2>
           </div>
-          {!loading && !error && <span className="count">{devices.length}</span>}
+          <div className="device-count" aria-label={`${devices.length} connected devices`}>
+            <span className={`count-dot${devices.length === 0 ? " is-idle" : ""}`} />{devices.length}<span className="count-caption">connected</span>
+          </div>
         </div>
 
-        {loading && <p className="status" role="status">Loading Bluetooth devices…</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {loading && <div className="empty-state" role="status"><span className="loading-ring" /><p>Checking your devices…</p></div>}
+        {error && <div className="error-state" role="alert"><span className="state-icon">!</span><div><strong>Couldn’t refresh devices</strong><p>{error}</p></div></div>}
         {!loading && !error && devices.length === 0 && (
-          <p className="empty">Windows returned no paired Bluetooth devices.</p>
+          <div className="empty-state">
+            <div className="empty-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
+            <h3>{emptyMessage}</h3>
+            <p>{emptyMessage === "No connected devices" ? "Connect a Bluetooth device to your PC and refresh to see it here." : "HubDeck will show devices here when Bluetooth is available."}</p>
+          </div>
         )}
         {!loading && !error && devices.length > 0 && (
           <ul className="device-list">
             {devices.map((device) => (
-              <li className="device" key={device.id}>
-                <span className="device-mark" aria-hidden="true">B</span>
-                <span className="device-copy">
-                  <strong>{displayDeviceName(device.name)}</strong>
-                  <span>{device.transports.join(" · ")}</span>
-                </span>
-                <span className={`state state-${device.connectionState}`}>
-                  {device.paired ? "Paired · " : ""}{device.connectionState}
-                </span>
-                <span className="battery">
-                  {device.connectionState === "connected" && device.batteryPercent !== null
-                    ? `${device.batteryPercent}%`
-                    : "Battery unavailable"}
-                </span>
-                {device.connectionState === "unknown" && device.connectionStateReason && (
-                  <span className="device-reason" title={device.connectionStateReason}>
-                    Status unavailable
-                  </span>
-                )}
+              <li className="device-card" key={device.id}>
+                <div className="device-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
+                <div className="device-info">
+                  <h3>{displayDeviceName(device.name)}</h3>
+                  <p>{transportLabel(device.transports)}</p>
+                </div>
+                <span className="connected-badge"><span />Connected</span>
+                <div
+                  className={`battery-value${device.batteryPercent === null ? " is-unavailable" : device.batteryPercent <= 20 ? " is-low" : ""}`}
+                  role="img"
+                  aria-label={device.batteryPercent === null ? "Battery unavailable" : `Battery ${device.batteryPercent}%`}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7.5h15a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V9A1.5 1.5 0 0 1 4 7.5ZM22 10v4" />
+                    {device.batteryPercent !== null && (
+                      <rect className="battery-fill" x="4.5" y="9.5" width={Math.min(14, device.batteryPercent * 0.14)} height="5" rx="0.8" />
+                    )}
+                  </svg>
+                  <span>{device.batteryPercent === null ? "Battery unavailable" : `${device.batteryPercent}%`}</span>
+                </div>
               </li>
             ))}
           </ul>
         )}
+        <div className="panel-footer"><span className="secure-mark">✓</span> Only devices connected right now are shown.</div>
       </section>
-      <p className="footnote">Paired state and active connection state are reported separately by Windows.</p>
+
+      <footer className="app-footer"><span>HubDeck</span><span>Windows foundation</span></footer>
     </main>
   );
 }
