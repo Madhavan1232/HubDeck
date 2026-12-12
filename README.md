@@ -1,6 +1,6 @@
 # HubDeck
 
-HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the Windows foundation: a testable Rust device model, paired Classic/BLE enumeration, current connection state, connected-only battery readings, live Windows Bluetooth device/radio watchers, and SQLite persistence for device metadata and selection. Pairing, networking, notifications, and transfer remain out of scope for these milestones.
+HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains a single connected-device dashboard with Bluetooth and external USB enumeration, live device watchers, and an empty Wi-Fi tab until the phone companion exists. Pairing, networking, notifications, and transfer remain out of scope for these milestones.
 
 ## Technology
 
@@ -40,7 +40,7 @@ npm.cmd run tauri info
 npm.cmd run tauri dev
 ```
 
-The initial window is **Dashboard**. It shows only devices that are both selected and currently connected, grouped by category. If there are no dashboard devices, use its **Manage Devices** link to select connected devices. Manage Devices lists only devices currently connected to Windows. Newly discovered registry entries receive a **New** label for the current app session. Battery percentage appears only for a connected device when Windows or an uncached BLE Battery Service read returns a valid value; otherwise it says **Battery unavailable**. Use **Refresh devices** for a manual refresh; Bluetooth connection and radio changes also trigger a fresh read. The current Windows interface uses dark mode only.
+The app opens directly to its dashboard with Bluetooth, Wi-Fi, and USB tabs. It shows only devices connected right now and groups non-empty categories as Audio, Input, Phones, Wearables, Controllers, Storage, and Other. Bluetooth connection/radio changes and USB arrival/removal trigger automatic refreshes; **Refresh devices** remains available as a backup. Bluetooth off includes an **Open Bluetooth Settings** action. The Wi-Fi tab stays empty until an authenticated phone companion session exists. Battery percentage appears only for a connected Bluetooth device when Windows exposes a valid reading. The current Windows interface uses dark mode only.
 
 ## Desktop tests and build
 
@@ -101,4 +101,4 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 ## Current status
 
-The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1, 1b, 2, 3, 4, and 5 are on branch `phase-1`. Dashboard filters selected connected devices and groups them by category. Manage Devices saves selections and shows connected devices only. See [setup verification](docs/setup-verification.md) for environment and milestone notes.
+The scaffold was committed to `main` as `4e0aed4`; Phase 1 development is on branch `phase-1`. The current dashboard automatically shows current Bluetooth and external USB devices, with Wi-Fi reserved for an authenticated companion session. See [setup verification](docs/setup-verification.md) for environment and development notes.

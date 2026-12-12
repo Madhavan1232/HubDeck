@@ -26,8 +26,9 @@ static WATCHERS_RUNNING: AtomicBool = AtomicBool::new(false);
 
 use crate::devices::{
     BluetoothAdapterState, BluetoothObservation, BluetoothPlatform, BluetoothTransport,
-    ConnectionState, EndpointConnectionDiagnostics,
+    ConnectionState, DeviceCategory, EndpointConnectionDiagnostics,
 };
+use crate::platform::windows_usb::USB_DEVICE_SELECTORS;
 
 pub struct WindowsBluetoothPlatform;
 
@@ -124,6 +125,9 @@ fn install_watchers(
     let requested_properties: IIterable<HSTRING> = vec![
         HSTRING::from("System.Devices.Aep.DeviceAddress"),
         HSTRING::from("System.Devices.Aep.IsConnected"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Cod.Major"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Cod.Minor"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Le.Appearance.Category"),
     ]
     .into();
     let selectors = [
@@ -133,7 +137,7 @@ fn install_watchers(
             .map_err(|error| format!("Could not create BLE watcher selector: {error}"))?,
     ];
 
-    let mut device_watchers = Vec::with_capacity(selectors.len());
+    let mut device_watchers = Vec::with_capacity(selectors.len() + USB_DEVICE_SELECTORS.len());
     for selector in selectors {
         let watcher = DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(
             &selector,
@@ -179,6 +183,58 @@ fn install_watchers(
             .Start()
             .map_err(|error| format!("Could not start Bluetooth device watcher: {error}"))?;
         device_watchers.push(watcher);
+    }
+
+    let usb_properties: IIterable<HSTRING> = vec![
+        HSTRING::from("System.Devices.ContainerId"),
+        HSTRING::from("System.Devices.DeviceInstanceId"),
+        HSTRING::from("System.Devices.InterfaceEnabled"),
+        HSTRING::from("System.Devices.InLocalMachineContainer"),
+        HSTRING::from("System.Devices.Connected"),
+        HSTRING::from("System.Devices.LocalMachine"),
+        HSTRING::from("System.Devices.CategoryIds"),
+    ]
+    .into();
+    for selector in USB_DEVICE_SELECTORS {
+        let selector = HSTRING::from(selector);
+        let usb_watcher = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(
+            &selector,
+            &usb_properties,
+            windows::Devices::Enumeration::DeviceInformationKind::DeviceInterface,
+        )
+        .map_err(|error| format!("Could not create USB/WPD device watcher: {error}"))?;
+
+        let changed = on_change.clone();
+        usb_watcher
+            .Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
+                move |_, _| {
+                    changed();
+                    Ok(())
+                },
+            ))
+            .map_err(|error| format!("Could not subscribe to USB/WPD device additions: {error}"))?;
+        let changed = on_change.clone();
+        usb_watcher
+            .Updated(
+                &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .map_err(|error| format!("Could not subscribe to USB/WPD device updates: {error}"))?;
+        let changed = on_change.clone();
+        usb_watcher
+            .Removed(
+                &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, _| {
+                    changed();
+                    Ok(())
+                }),
+            )
+            .map_err(|error| format!("Could not subscribe to USB/WPD device removals: {error}"))?;
+        usb_watcher
+            .Start()
+            .map_err(|error| format!("Could not start USB/WPD device watcher: {error}"))?;
+        device_watchers.push(usb_watcher);
     }
 
     let radios = Radio::GetRadiosAsync()
@@ -245,6 +301,9 @@ fn collect_transport(
     let requested_properties = vec![
         HSTRING::from("System.Devices.Aep.DeviceAddress"),
         HSTRING::from("System.Devices.Aep.IsConnected"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Cod.Major"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Cod.Minor"),
+        HSTRING::from("System.Devices.Aep.Bluetooth.Le.Appearance.Category"),
     ];
     let requested_properties: IIterable<HSTRING> = requested_properties.into();
     let collection: DeviceInformationCollection =
@@ -276,6 +335,14 @@ fn collect_transport(
 
         let bluetooth_address = property_string(&properties, "System.Devices.Aep.DeviceAddress")
             .and_then(parse_bluetooth_address);
+        let category = classify_bluetooth_device(
+            property_u16(&properties, "System.Devices.Aep.Bluetooth.Cod.Major"),
+            property_u16(&properties, "System.Devices.Aep.Bluetooth.Cod.Minor"),
+            property_u16(
+                &properties,
+                "System.Devices.Aep.Bluetooth.Le.Appearance.Category",
+            ),
+        );
         let aep_connected = property_bool(&properties, "System.Devices.Aep.IsConnected");
         let (
             direct_connection_state,
@@ -316,6 +383,7 @@ fn collect_transport(
             platform_id: id.to_string(),
             bluetooth_address,
             name,
+            category,
             transport,
             paired: true,
             connection_state,
@@ -340,6 +408,39 @@ fn property_string(properties: &IMapView<HSTRING, IInspectable>, key: &str) -> O
         .GetString()
         .ok()
         .map(|value| value.to_string())
+}
+
+fn property_u16(properties: &IMapView<HSTRING, IInspectable>, key: &str) -> Option<u16> {
+    let value = properties.Lookup(&HSTRING::from(key)).ok()?;
+    value.cast::<IPropertyValue>().ok()?.GetUInt16().ok()
+}
+
+fn classify_bluetooth_device(
+    cod_major: Option<u16>,
+    cod_minor: Option<u16>,
+    appearance_category: Option<u16>,
+) -> DeviceCategory {
+    if let Some(category) = appearance_category {
+        match category {
+            1 => return DeviceCategory::Phone,
+            3 | 4 | 7 | 13 | 14 | 16 | 17 | 18 | 19 => return DeviceCategory::Wearable,
+            6 => return DeviceCategory::Controller,
+            15 => return DeviceCategory::Input,
+            33 | 34 | 49 => return DeviceCategory::Audio,
+            _ => {}
+        }
+    }
+
+    match cod_major {
+        Some(2) => DeviceCategory::Phone,
+        Some(4) => DeviceCategory::Audio,
+        Some(5) => match cod_minor.unwrap_or_default() {
+            0x04 | 0x08 | 0x0C | 0x10 | 0x20 | 0x30 => DeviceCategory::Input,
+            0x14 | 0x18 | 0x1C | 0x50 | 0x60 | 0x70 => DeviceCategory::Controller,
+            _ => DeviceCategory::Other,
+        },
+        _ => DeviceCategory::Other,
+    }
 }
 
 fn map_connection_status(status: BluetoothConnectionStatus) -> ConnectionState {
@@ -644,5 +745,25 @@ mod tests {
             r"BTHENUM\Dev_112233445566\8&12345678&0&BluetoothDevice_112233445566",
             0xA1B2C3D4E5F6,
         ));
+    }
+
+    #[test]
+    fn bluetooth_categories_use_windows_reported_class_metadata() {
+        assert_eq!(
+            classify_bluetooth_device(Some(4), Some(0), None),
+            DeviceCategory::Audio
+        );
+        assert_eq!(
+            classify_bluetooth_device(None, None, Some(3)),
+            DeviceCategory::Wearable
+        );
+        assert_eq!(
+            classify_bluetooth_device(Some(5), Some(0x10), None),
+            DeviceCategory::Input
+        );
+        assert_eq!(
+            classify_bluetooth_device(None, None, Some(99)),
+            DeviceCategory::Other
+        );
     }
 }

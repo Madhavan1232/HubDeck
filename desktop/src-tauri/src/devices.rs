@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
@@ -33,7 +33,7 @@ pub enum BluetoothAdapterState {
 impl BluetoothAdapterState {
     pub fn empty_message(self) -> &'static str {
         match self {
-            Self::On => "No connected devices",
+            Self::On => "No Bluetooth devices connected",
             Self::Off => "Bluetooth is turned off",
             Self::NoAdapter => "No Bluetooth adapter found",
             Self::Unavailable => "Bluetooth status unavailable",
@@ -44,12 +44,20 @@ impl BluetoothAdapterState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DeviceCategory {
-    Mobile,
+    Phone,
     Wearable,
     Audio,
     Input,
     Controller,
+    Storage,
     Other,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceConnectionType {
+    Bluetooth,
+    Usb,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -58,13 +66,13 @@ pub struct Device {
     pub id: DeviceId,
     pub name: String,
     pub category: DeviceCategory,
+    pub connection_type: DeviceConnectionType,
     pub transports: Vec<BluetoothTransport>,
     pub paired: bool,
     pub connection_state: ConnectionState,
     pub connection_state_reason: Option<String>,
     pub connection_diagnostics: Vec<EndpointConnectionDiagnostics>,
     pub battery_percent: Option<u8>,
-    pub is_selected: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -95,6 +103,7 @@ pub struct BluetoothObservation {
     /// Classic/BLE endpoints collapse to one logical device without using names.
     pub bluetooth_address: Option<u64>,
     pub name: String,
+    pub category: DeviceCategory,
     pub transport: BluetoothTransport,
     pub paired: bool,
     pub connection_state: ConnectionState,
@@ -105,11 +114,25 @@ pub struct BluetoothObservation {
     pub battery_reading: Option<i32>,
 }
 
+#[derive(Clone, Debug)]
+pub struct UsbObservation {
+    pub id: String,
+    pub name: String,
+    pub category: DeviceCategory,
+    pub connected: bool,
+    pub external: bool,
+    pub hub_or_controller: bool,
+}
+
 /// Boundary around native Windows APIs so domain logic can be tested with fakes.
 pub trait BluetoothPlatform: Send + Sync {
     fn adapter_state(&self) -> BluetoothAdapterState;
     fn enumerate_paired_devices(&self) -> Result<Vec<BluetoothObservation>, String>;
     fn start_watchers(&self, on_change: Arc<dyn Fn() + Send + Sync>) -> Result<(), String>;
+}
+
+pub trait UsbPlatform: Send + Sync {
+    fn enumerate_usb_devices(&self) -> Result<Vec<UsbObservation>, String>;
 }
 
 #[derive(Default)]
@@ -130,6 +153,9 @@ impl DeviceRegistry {
             let id = stable_device_id(&observation);
             match devices.get_mut(&id) {
                 Some(device) => {
+                    if device.category == DeviceCategory::Other {
+                        device.category = observation.category;
+                    }
                     if !device.transports.contains(&observation.transport) {
                         device.transports.push(observation.transport);
                     }
@@ -160,7 +186,8 @@ impl DeviceRegistry {
                         Device {
                             id,
                             name: observation.name,
-                            category: DeviceCategory::Other,
+                            category: observation.category,
+                            connection_type: DeviceConnectionType::Bluetooth,
                             transports: vec![observation.transport],
                             paired: observation.paired,
                             connection_state: observation.connection_state,
@@ -170,7 +197,6 @@ impl DeviceRegistry {
                                 observation.connection_state,
                                 observation.battery_reading,
                             ),
-                            is_selected: false,
                         },
                     );
                 }
@@ -202,10 +228,35 @@ impl DeviceRegistry {
             .collect()
     }
 
-    pub fn apply_saved_selections(&mut self, selected_ids: &HashSet<DeviceId>) {
-        for device in &mut self.devices {
-            device.is_selected = selected_ids.contains(&device.id);
+    pub fn from_usb_observations(observations: Vec<UsbObservation>) -> Self {
+        let mut unique_devices = HashMap::new();
+        for observation in observations.into_iter().filter(|observation| {
+            observation.connected && observation.external && !observation.hub_or_controller
+        }) {
+            let id = DeviceId(observation.id);
+            unique_devices
+                .entry(id.clone())
+                .and_modify(|device: &mut Device| {
+                    if device.category == DeviceCategory::Other {
+                        device.category = observation.category;
+                    }
+                })
+                .or_insert(Device {
+                    id,
+                    name: observation.name,
+                    category: observation.category,
+                    connection_type: DeviceConnectionType::Usb,
+                    transports: Vec::new(),
+                    paired: false,
+                    connection_state: ConnectionState::Connected,
+                    connection_state_reason: None,
+                    connection_diagnostics: Vec::new(),
+                    battery_percent: None,
+                });
         }
+        let mut devices = unique_devices.into_values().collect::<Vec<_>>();
+        devices.sort_by(|left, right| left.id.0.cmp(&right.id.0));
+        Self { devices }
     }
 
     pub fn connection_logs(&self) -> Vec<DeviceConnectionLog> {
@@ -216,17 +267,6 @@ impl DeviceRegistry {
                 connection_state: device.connection_state,
                 reason: device.connection_state_reason.clone(),
                 endpoints: device.connection_diagnostics.clone(),
-            })
-            .collect()
-    }
-
-    /// Dashboard selection logic is kept pure so it can be tested before the
-    /// persistent selection UI and SQLite store are added in later milestones.
-    pub fn selected_connected(&self) -> Vec<&Device> {
-        self.devices
-            .iter()
-            .filter(|device| {
-                device.is_selected && device.connection_state == ConnectionState::Connected
             })
             .collect()
     }
@@ -292,6 +332,7 @@ mod tests {
             platform_id: platform_id.to_owned(),
             bluetooth_address: address,
             name: name.to_owned(),
+            category: DeviceCategory::Other,
             transport,
             paired: true,
             connection_state,
@@ -360,8 +401,8 @@ mod tests {
     }
 
     #[test]
-    fn paired_does_not_mean_connected_in_dashboard_selection() {
-        let mut registry = DeviceRegistry::from_observations(vec![
+    fn registry_returns_only_currently_connected_devices() {
+        let registry = DeviceRegistry::from_observations(vec![
             observation(
                 "connected",
                 None,
@@ -377,12 +418,9 @@ mod tests {
                 ConnectionState::Disconnected,
             ),
         ]);
-        registry.devices[0].is_selected = true;
-        registry.devices[1].is_selected = true;
-
-        let selected_connected = registry.selected_connected();
-        assert_eq!(selected_connected.len(), 1);
-        assert_eq!(selected_connected[0].name, "Connected");
+        let connected = registry.connected_devices();
+        assert_eq!(connected.len(), 1);
+        assert_eq!(connected[0].name, "Connected");
         assert!(registry.devices().iter().all(|device| device.paired));
     }
 
@@ -399,7 +437,52 @@ mod tests {
             registry.devices()[0].connection_state,
             ConnectionState::Unknown
         );
-        assert!(registry.selected_connected().is_empty());
+        assert!(registry.connected_devices().is_empty());
+    }
+
+    #[test]
+    fn usb_registry_hides_disconnected_internal_and_system_nodes() {
+        let registry = DeviceRegistry::from_usb_observations(vec![
+            UsbObservation {
+                id: "usb:external".into(),
+                name: "External drive".into(),
+                category: DeviceCategory::Storage,
+                connected: true,
+                external: true,
+                hub_or_controller: false,
+            },
+            UsbObservation {
+                id: "usb:internal".into(),
+                name: "Built-in component".into(),
+                category: DeviceCategory::Other,
+                connected: true,
+                external: false,
+                hub_or_controller: false,
+            },
+            UsbObservation {
+                id: "usb:hub".into(),
+                name: "Hub".into(),
+                category: DeviceCategory::Other,
+                connected: true,
+                external: true,
+                hub_or_controller: true,
+            },
+            UsbObservation {
+                id: "usb:stale".into(),
+                name: "Former drive".into(),
+                category: DeviceCategory::Storage,
+                connected: false,
+                external: true,
+                hub_or_controller: false,
+            },
+        ]);
+
+        assert_eq!(registry.devices().len(), 1);
+        assert_eq!(registry.devices()[0].category, DeviceCategory::Storage);
+        assert_eq!(
+            registry.devices()[0].connection_type,
+            DeviceConnectionType::Usb
+        );
     }
 
     #[test]
@@ -466,7 +549,7 @@ mod tests {
     fn adapter_states_have_required_empty_messages() {
         assert_eq!(
             BluetoothAdapterState::On.empty_message(),
-            "No connected devices"
+            "No Bluetooth devices connected"
         );
         assert_eq!(
             BluetoothAdapterState::Off.empty_message(),

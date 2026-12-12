@@ -137,12 +137,12 @@ Windows Settings was inspected for the requested OnePlus Nord Buds 2r comparison
 
 ## Phase 1 milestone 3 SQLite registry
 
-Added a versioned SQLite migration for device identity and metadata plus `is_selected`. Each refresh upserts observed paired-device records and reapplies saved selection. Disconnected devices remain in the registry so selection survives reconnects. Current connection state and battery readings are deliberately not stored. Rust unit tests cover migration idempotency, selection persistence across reopen and refresh, deselection, and exclusion of live fields. `cargo fmt --check`, `cargo test` (18 passed), `cargo clippy --all-targets -- -D warnings`, and `npm test -- --run` (2 passed) passed during this milestone.
+Initially added a versioned SQLite migration for device identity, metadata, and selection. The selection column and its index are now removed by migration 0002 under the revised dashboard requirements. Connection state and battery readings remain live-only.
 
-## Phase 1 milestone 4 Manage Devices
+## Superseded selection-based dashboard milestones
 
-The connected-only Manage Devices screen now provides a checkbox for each current device, persists selection through the SQLite command, and labels devices first discovered in the registry as **New** for the remainder of the current app session. The UI retains newly discovered IDs across refreshes so a paired device that connects later in the same session can still be marked **New**. Manual verification of selecting a device, restarting HubDeck, and confirming the checkbox remains selected is pending.
+Milestones 4 and 5 previously added Manage Devices, checkboxes, a **New** label, saved selection, and a dashboard filtered by selection. The user replaced those requirements; the current single-dashboard design removes those controls and state.
 
-## Phase 1 milestone 5 Dashboard
+## Current single-dashboard requirements
 
-The default Dashboard view filters to devices that are both selected and currently connected, then groups them by category. Its empty state links to Manage Devices. The desktop remains dark mode only per the user's preference. Manual verification of category grouping and selected/connected filtering is pending.
+The app opens directly to Bluetooth, Wi-Fi, and USB tabs. Bluetooth and external USB lists contain current connected devices only; Bluetooth and USB device changes refresh automatically. Wi-Fi stays empty until an authenticated phone companion exists. Groups use Windows-reported category metadata and are omitted when empty. Dark mode remains the only theme.

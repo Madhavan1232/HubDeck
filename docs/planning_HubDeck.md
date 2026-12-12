@@ -79,8 +79,9 @@ access to a device's private data or controls.
 -   Replacing device-manufacturer applications where proprietary
     features require them.
 -   Cloud-based remote access in the initial release.
--   USB device management in the initial scope; it may be considered
-    later as a separately approved extension.
+-   Universal USB device management. The Windows dashboard only lists
+    currently connected external USB devices and hides built-in components,
+    hubs, and host controllers.
 
 ------------------------------------------------------------------------
 
@@ -136,6 +137,12 @@ support every feature in its category.
                           integration, mDNS/SSDP   exposed by that
                           service discovery, or    service/API
                           documented device API    
+
+  External USB device     Current Windows USB       Current connection
+                          device/container state;   state and Windows
+                          exclude local-machine     reported category;
+                          components, hubs, and      no arbitrary device
+                          host controllers           control
   ------------------------------------------------------------------------
 
 ### 3.1 Connection-state definitions
@@ -160,15 +167,15 @@ support every feature in its category.
 -   **Unavailable capability:** The capability is unsupported, not
     exposed, or permission has not been granted.
 
-Every device screen, including Manage Devices, displays only devices
-confirmed connected in the current refresh. Saved selection is retained
-internally while a device is disconnected, so it can reappear selected
-when it reconnects. The dashboard further filters to devices that are
-both selected and currently connected. Battery is shown only for a
-currently connected device with a valid 0–100 reading; otherwise it is
-unavailable. On manual refresh, HubDeck checks the Bluetooth radio first
-and reports Bluetooth off, no adapter, unreadable status, or no connected
-devices as appropriate.
+The single dashboard shows only devices confirmed connected in the current
+refresh. Bluetooth pairing and historical registry records are never
+connection evidence. USB entries require a current connected reading for an
+external device container; built-in components, hubs, and host controllers
+are hidden. A Wi-Fi network connection alone does not create a device entry;
+the Wi-Fi tab remains empty until an authenticated companion session exists.
+Battery is shown only for a currently connected Bluetooth device with a
+valid 0–100 reading. On manual refresh, HubDeck checks Bluetooth radio state
+and reports its off, no-adapter, unavailable, or no-connected-devices state.
 
 ### 3.2 Discovery boundary
 
@@ -234,36 +241,28 @@ status rather than pretending the device is live.
 
 ### 5.1 Universal device dashboard
 
--   Show currently connected supported devices.
--   Group by category: Mobile, Wearables, Audio, Input, Controllers, and
-    Other.
--   Display device name, category, connection type, connection state,
-    manufacturer/model when available, and last-seen time.
--   Show battery only when exposed by the device/driver/API.
--   Provide device detail pages.
--   Show available actions based on the capability registry.
--   Allow search, filtering, sorting, and pinning/favourites.
--   Show connection changes in real time.
--   Clearly identify data that is unavailable or stale.
-
-#### 5.1.1 Manage Devices
-
--   Show only devices confirmed connected in the current refresh; paired
-    or previously connected devices are hidden.
--   Let the user select devices with checkboxes and mark newly discovered
-    registry entries with a **New** label during the current app session.
--   Persist selection across restarts and retain it internally while a
-    device is disconnected, so it returns selected when connected again.
--   Store device identity, display metadata, and `is_selected` in local
-    SQLite with versioned migrations. Do not persist connection state or
-    battery readings; those values must be refreshed from Windows.
--   The dashboard shows only devices that are both selected and currently
-    connected, grouped by category. Its empty state links to Manage Devices.
--   Display battery only for connected devices with a valid 0–100 value;
-    otherwise show **Battery unavailable**.
--   Refresh Devices re-reads the Bluetooth radio state. When Bluetooth is
-    off, no adapter is present, or status is unreadable, show the matching
-    explanatory empty state without device cards or battery values.
+-   Open directly to one dashboard with Bluetooth, Wi-Fi, and USB tabs.
+-   Show all currently connected devices automatically; never show paired,
+    disconnected, or previously connected devices.
+-   Group current tab devices in boxes ordered Audio, Input, Phones,
+    Wearables, Controllers, Storage, and Other. Hide an empty group entirely.
+-   Use Windows-reported category/class metadata rather than device names;
+    unknown classifications go in Other.
+-   Each device card shows its name, category, Connected badge, and battery
+    only when a valid current Bluetooth battery reading is available.
+-   Bluetooth off shows **Bluetooth is turned off**, instructions to enable
+    it, and an **Open Bluetooth Settings** button. Bluetooth on with no
+    connected devices shows **No Bluetooth devices connected**.
+-   USB lists current external devices only, including Windows Portable Devices
+    (MTP) phones exposed over USB, and hides hubs, host controllers, and
+    built-in laptop components. Its empty state is **No USB devices
+    connected**.
+-   Wi-Fi network membership alone is not device connectivity. Until the
+    authenticated phone companion exists, show **No Wi-Fi devices connected**.
+-   Update automatically on device connect/disconnect/removal and retain a
+    manual Refresh action as a backup.
+-   Persist only non-live device metadata as needed. Always refresh
+    connection state and battery readings from Windows.
 
 ### 5.2 Bluetooth management
 

@@ -1,40 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { groupDashboardDevices, type DashboardCandidate } from "./dashboard";
+import { groupConnectedDevices, tabEmptyMessage, type ConnectedCandidate } from "./dashboard";
 
-type TestDevice = DashboardCandidate & { id: string };
+type TestDevice = ConnectedCandidate & { id: string };
 
-const device = (id: string, category: DashboardCandidate["category"], isSelected: boolean, connectionState: DashboardCandidate["connectionState"] = "connected"): TestDevice => ({
+const device = (id: string, category: ConnectedCandidate["category"], connectionState: ConnectedCandidate["connectionState"] = "connected"): TestDevice => ({
   id,
   category,
-  isSelected,
   connectionState,
 });
 
-describe("groupDashboardDevices", () => {
-  it("includes only selected, currently connected devices", () => {
-    const groups = groupDashboardDevices([
-      device("selected-connected", "audio", true),
-      device("unselected-connected", "mobile", false),
-      device("selected-disconnected", "wearable", true, "disconnected"),
-      device("selected-unknown", "input", true, "unknown"),
+describe("groupConnectedDevices", () => {
+  it("hides disconnected and unknown devices and removes empty groups", () => {
+    const groups = groupConnectedDevices([
+      device("earbuds", "audio"),
+      device("disconnected-keyboard", "input", "disconnected"),
+      device("unknown-phone", "phone", "unknown"),
     ]);
 
-    expect(groups).toHaveLength(1);
-    expect(groups[0].devices.map(({ id }) => id)).toEqual(["selected-connected"]);
+    expect(groups.map(({ title }) => title)).toEqual(["Audio"]);
+    expect(groups[0].devices.map(({ id }) => id)).toEqual(["earbuds"]);
   });
 
-  it("groups eligible devices in the planned category order", () => {
-    const groups = groupDashboardDevices([
-      device("controller", "controller", true),
-      device("speaker", "audio", true),
-      device("phone", "mobile", true),
-      device("keyboard", "input", true),
-      device("watch", "wearable", true),
-      device("other", "other", true),
+  it("orders only non-empty groups by the requested category list", () => {
+    const groups = groupConnectedDevices([
+      device("controller", "controller"),
+      device("speaker", "audio"),
+      device("drive", "storage"),
+      device("phone", "phone"),
     ]);
 
     expect(groups.map(({ title }) => title)).toEqual([
-      "Mobile", "Wearables", "Audio", "Input", "Controllers", "Other",
+      "Audio", "Phones", "Controllers", "Storage",
     ]);
+  });
+});
+
+describe("tabEmptyMessage", () => {
+  it.each([
+    ["bluetooth", "off", "Bluetooth is turned off"],
+    ["bluetooth", "on", "No Bluetooth devices connected"],
+    ["bluetooth", "noAdapter", "No Bluetooth adapter found"],
+    ["bluetooth", "unavailable", "Bluetooth status unavailable"],
+    ["usb", "on", "No USB devices connected"],
+    ["wifi", "on", "No Wi-Fi devices connected"],
+  ] as const)("returns the correct empty state for %s / %s", (tab, state, message) => {
+    expect(tabEmptyMessage(tab, state)).toBe(message);
   });
 });
