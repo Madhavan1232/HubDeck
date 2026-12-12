@@ -142,3 +142,7 @@ Added a versioned SQLite migration for device identity and metadata plus `is_sel
 ## Phase 1 milestone 4 Manage Devices
 
 The connected-only Manage Devices screen now provides a checkbox for each current device, persists selection through the SQLite command, and labels devices first discovered in the registry as **New** for the remainder of the current app session. The UI retains newly discovered IDs across refreshes so a paired device that connects later in the same session can still be marked **New**. Manual verification of selecting a device, restarting HubDeck, and confirming the checkbox remains selected is pending.
+
+## Phase 1 milestone 5 Dashboard
+
+The default Dashboard view filters to devices that are both selected and currently connected, then groups them by category. Its empty state links to Manage Devices. The desktop remains dark mode only per the user's preference. Manual verification of category grouping and selected/connected filtering is pending.

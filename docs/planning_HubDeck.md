@@ -258,7 +258,7 @@ status rather than pretending the device is live.
     SQLite with versioned migrations. Do not persist connection state or
     battery readings; those values must be refreshed from Windows.
 -   The dashboard shows only devices that are both selected and currently
-    connected.
+    connected, grouped by category. Its empty state links to Manage Devices.
 -   Display battery only for connected devices with a valid 0–100 value;
     otherwise show **Battery unavailable**.
 -   Refresh Devices re-reads the Bluetooth radio state. When Bluetooth is
@@ -876,7 +876,8 @@ Capability/action shortcut. - Detail-page navigation.
 ### 12.4 Design principles
 
 -   Clean, premium desktop interface.
--   Consistent light and dark themes.
+-   Dark theme for the current Windows foundation, with accessible contrast
+    and keyboard navigation.
 -   Clear device-state indicators.
 -   Avoid clutter and excessive gradients.
 -   Use accessible contrast and keyboard navigation.

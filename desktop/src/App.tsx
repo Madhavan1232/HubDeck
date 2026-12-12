@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { displayDeviceName } from "./lib/deviceLabel";
+import { groupDashboardDevices, type DeviceCategory } from "./lib/dashboard";
 import "./App.css";
 
 type Device = {
   id: string;
   name: string;
-  category: "mobile" | "wearable" | "audio" | "input" | "controller" | "other";
+  category: DeviceCategory;
   transports: ("bluetoothClassic" | "bluetoothLowEnergy")[];
   paired: boolean;
   connectionState: "connected" | "disconnected" | "unknown";
@@ -28,12 +29,15 @@ function transportLabel(transports: Device["transports"]): string {
 }
 
 export default function App() {
+  const [activeView, setActiveView] = useState<"dashboard" | "manage">("dashboard");
   const [devices, setDevices] = useState<Device[]>([]);
   const [newDeviceIds, setNewDeviceIds] = useState<Set<string>>(() => new Set());
   const [updatingSelections, setUpdatingSelections] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [emptyMessage, setEmptyMessage] = useState("No connected devices");
+  const dashboardGroups = useMemo(() => groupDashboardDevices(devices), [devices]);
+  const dashboardDeviceCount = dashboardGroups.reduce((count, group) => count + group.devices.length, 0);
 
   const refreshDevices = useCallback(async () => {
     setLoading(true);
@@ -98,15 +102,19 @@ export default function App() {
           <span>Hub<span>Deck</span></span>
         </a>
         <div className="topbar-actions">
+          <nav className="primary-nav" aria-label="Primary navigation">
+            <button type="button" className="nav-link" aria-current={activeView === "dashboard" ? "page" : undefined} onClick={() => setActiveView("dashboard")}>Dashboard</button>
+            <button type="button" className="nav-link" aria-current={activeView === "manage" ? "page" : undefined} onClick={() => setActiveView("manage")}>Manage devices</button>
+          </nav>
           <span className="platform-label"><span className="platform-dot" /> Windows desktop</span>
         </div>
       </header>
 
       <section className="hero" id="home">
         <div>
-          <p className="eyebrow">YOUR DEVICE LIBRARY</p>
-          <h1>Manage devices</h1>
-          <p className="hero-copy">Choose which connected devices will appear on your dashboard.</p>
+          <p className="eyebrow">{activeView === "dashboard" ? "YOUR CONNECTED SETUP" : "YOUR DEVICE LIBRARY"}</p>
+          <h1>{activeView === "dashboard" ? "Dashboard" : "Manage devices"}</h1>
+          <p className="hero-copy">{activeView === "dashboard" ? "A live view of the devices you selected." : "Choose which connected devices will appear on your dashboard."}</p>
         </div>
         <button className="refresh-button" type="button" onClick={() => void refreshDevices()} disabled={loading}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 7.4A6.5 6.5 0 0 0 4.7 5.5L3 7.2M3.2 3.8v3.5h3.5M3.8 12.6a6.5 6.5 0 0 0 11.5 1.9l1.7-1.7m-.2 3.4v-3.5h-3.5" /></svg>
@@ -117,24 +125,32 @@ export default function App() {
       <section className="device-panel" aria-labelledby="device-panel-title">
         <div className="panel-heading">
           <div>
-            <span className="section-kicker">CONNECTED RIGHT NOW</span>
-            <h2 id="device-panel-title">Your devices</h2>
+            <span className="section-kicker">{activeView === "dashboard" ? "SELECTED · CONNECTED" : "CONNECTED RIGHT NOW"}</span>
+            <h2 id="device-panel-title">{activeView === "dashboard" ? "Dashboard devices" : "Your devices"}</h2>
           </div>
-          <div className="device-count" aria-label={`${devices.length} connected devices`}>
-            <span className={`count-dot${devices.length === 0 ? " is-idle" : ""}`} />{devices.length}<span className="count-caption">connected</span>
+          <div className="device-count" aria-label={`${activeView === "dashboard" ? dashboardDeviceCount : devices.length} ${activeView === "dashboard" ? "dashboard devices" : "connected devices"}`}>
+            <span className={`count-dot${(activeView === "dashboard" ? dashboardDeviceCount : devices.length) === 0 ? " is-idle" : ""}`} />{activeView === "dashboard" ? dashboardDeviceCount : devices.length}<span className="count-caption">{activeView === "dashboard" ? "on dashboard" : "connected"}</span>
           </div>
         </div>
 
         {loading && <div className="empty-state" role="status"><span className="loading-ring" /><p>Checking your devices…</p></div>}
         {error && <div className="error-state" role="alert"><span className="state-icon">!</span><div><strong>Couldn’t refresh devices</strong><p>{error}</p></div></div>}
-        {!loading && !error && devices.length === 0 && (
+        {!loading && !error && activeView === "manage" && devices.length === 0 && (
           <div className="empty-state">
             <div className="empty-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
             <h3>{emptyMessage}</h3>
             <p>{emptyMessage === "No connected devices" ? "Connect a Bluetooth device to your PC and refresh to see it here." : "HubDeck will show devices here when Bluetooth is available."}</p>
           </div>
         )}
-        {!loading && !error && devices.length > 0 && (
+        {!loading && !error && activeView === "dashboard" && dashboardDeviceCount === 0 && (
+          <div className="empty-state">
+            <div className="empty-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
+            <h3>{emptyMessage !== "No connected devices" ? emptyMessage : devices.length > 0 ? "Choose devices for your dashboard" : "No connected devices"}</h3>
+            <p>{emptyMessage !== "No connected devices" ? "Check your Windows Bluetooth settings, then refresh devices." : devices.length > 0 ? "Select one or more connected devices in Manage Devices to see them here." : "Connect a Bluetooth device, then select it from Manage Devices."}</p>
+            <button className="empty-action" type="button" onClick={() => setActiveView("manage")}>Manage Devices</button>
+          </div>
+        )}
+        {!loading && !error && activeView === "manage" && devices.length > 0 && (
           <ul className="device-list">
             {devices.map((device) => (
               <li className="device-card" key={device.id}>
@@ -173,7 +189,38 @@ export default function App() {
             ))}
           </ul>
         )}
-        <div className="panel-footer"><span className="secure-mark">✓</span> Only connected devices are listed. Your selections are saved for when they reconnect.</div>
+        {!loading && !error && activeView === "dashboard" && dashboardDeviceCount > 0 && (
+          <div className="category-list">
+            {dashboardGroups.map((group) => (
+              <section className="category-section" key={group.category} aria-labelledby={`category-${group.category}`}>
+                <div className="category-heading">
+                  <h3 id={`category-${group.category}`}>{group.title}</h3>
+                  <span>{group.devices.length}</span>
+                </div>
+                <ul className="device-list dashboard-device-list">
+                  {group.devices.map((device) => (
+                    <li className="device-card dashboard-device-card" key={device.id}>
+                      <div className="device-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
+                      <div className="device-info">
+                        <h3>{displayDeviceName(device.name)}</h3>
+                        <p>{transportLabel(device.transports)}</p>
+                      </div>
+                      <span className="connected-badge"><span />Connected</span>
+                      <div className={`battery-value${device.batteryPercent === null ? " is-unavailable" : device.batteryPercent <= 20 ? " is-low" : ""}`} role="img" aria-label={device.batteryPercent === null ? "Battery unavailable" : `Battery ${device.batteryPercent}%`}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 7.5h15a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15V9A1.5 1.5 0 0 1 4 7.5ZM22 10v4" />
+                          {device.batteryPercent !== null && <rect className="battery-fill" x="4.5" y="9.5" width={Math.min(14, device.batteryPercent * 0.14)} height="5" rx="0.8" />}
+                        </svg>
+                        <span>{device.batteryPercent === null ? "Battery unavailable" : `${device.batteryPercent}%`}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+        {!loading && !error && <div className="panel-footer"><span className="secure-mark">✓</span>{activeView === "dashboard" ? "Only selected devices connected right now are shown." : "Only connected devices are listed. Your selections are saved for when they reconnect."}</div>}
       </section>
 
       <footer className="app-footer"><span>HubDeck</span><span>Windows foundation</span></footer>

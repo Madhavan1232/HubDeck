@@ -40,7 +40,7 @@ npm.cmd run tauri info
 npm.cmd run tauri dev
 ```
 
-The initial window is **Manage devices**. It lists only devices currently connected to Windows. Use the checkbox to save a device for the dashboard; the selection returns when that device reconnects. Newly discovered registry entries receive a **New** label for the current app session. Battery percentage appears only for a connected device when Windows or an uncached BLE Battery Service read returns a valid value; otherwise it says **Battery unavailable**. Use **Refresh devices** for a manual refresh; Bluetooth connection and radio changes also trigger a fresh read.
+The initial window is **Dashboard**. It shows only devices that are both selected and currently connected, grouped by category. If there are no dashboard devices, use its **Manage Devices** link to select connected devices. Manage Devices lists only devices currently connected to Windows. Newly discovered registry entries receive a **New** label for the current app session. Battery percentage appears only for a connected device when Windows or an uncached BLE Battery Service read returns a valid value; otherwise it says **Battery unavailable**. Use **Refresh devices** for a manual refresh; Bluetooth connection and radio changes also trigger a fresh read. The current Windows interface uses dark mode only.
 
 ## Desktop tests and build
 
@@ -101,4 +101,4 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 ## Current status
 
-The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1, 1b, 2, 3, and 4 are on branch `phase-1`. Manage Devices now saves checkbox selections and shows newly discovered devices while continuing to list connected devices only. See [setup verification](docs/setup-verification.md) for environment and milestone notes.
+The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1, 1b, 2, 3, 4, and 5 are on branch `phase-1`. Dashboard filters selected connected devices and groups them by category. Manage Devices saves selections and shows connected devices only. See [setup verification](docs/setup-verification.md) for environment and milestone notes.
