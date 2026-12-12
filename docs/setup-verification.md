@@ -2,7 +2,7 @@
 
 **Setup date:** December 12, 2026  
 **Project directory:** `D:\Personal Hobby Projects\HubDeck`  
-**Scope:** Initial development environment setup only. No production dashboard, pairing, server, database schema, Android integration, notifications, or file-transfer features were implemented.
+**Scope:** This document records initial environment setup and subsequent Phase 1 verification notes. Pairing, server, Android integration, notifications, and file-transfer features remain outside the current Windows foundation.
 
 ## Planning document
 
@@ -127,10 +127,14 @@ On branch `phase-1`, the temporary paired-device verification command was replac
 
 ## Phase 1 milestone 2 watcher implementation
 
-The Windows platform trait now starts paired Classic and BLE `DeviceWatcher`s and subscribes to Added, Updated, and Removed events, plus `Radio.StateChanged`. The Tauri app debounces these notifications and performs a fresh radio/device read. Automated Rust and frontend checks passed during implementation; physical live-update verification is still pending.
+The Windows platform trait now starts paired Classic and BLE `DeviceWatcher`s and subscribes to Added, Updated, and Removed events, plus `Radio.StateChanged`. The Tauri app debounces these notifications and performs a fresh radio/device read. Automated Rust and frontend checks passed during implementation, and live connection/radio updates were manually verified in the desktop app.
 
 ## Phase 1b battery note
 
 Battery readings are included only when the endpoint is connected. BLE uses an uncached GATT read of Battery Service `0x180F` / Battery Level `0x2A19`; Classic reads the undocumented Windows PnP property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}`, property 2, from present related nodes matched by Bluetooth address. The property access is isolated in the Windows Bluetooth platform implementation. Missing or invalid readings are reported as unavailable.
 
 Windows Settings was inspected for the requested OnePlus Nord Buds 2r comparison, but Bluetooth was turned off at that time, so Settings did not expose a battery percentage and no numeric comparison could be made.
+
+## Phase 1 milestone 3 SQLite registry
+
+Added a versioned SQLite migration for device identity and metadata plus `is_selected`. Each refresh upserts observed paired-device records and reapplies saved selection. Disconnected devices remain in the registry so selection survives reconnects. Current connection state and battery readings are deliberately not stored. Rust unit tests cover migration idempotency, selection persistence across reopen and refresh, deselection, and exclusion of live fields. `cargo fmt --check`, `cargo test` (18 passed), `cargo clippy --all-targets -- -D warnings`, and `npm test -- --run` (2 passed) passed during this milestone.

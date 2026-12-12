@@ -1,6 +1,6 @@
 # HubDeck
 
-HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the Windows foundation: a testable Rust device model, paired Classic/BLE enumeration, current connection state, connected-only battery readings, and live Windows Bluetooth device/radio watchers. Persistence, pairing, networking, notifications, and transfer remain out of scope for these milestones.
+HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the Windows foundation: a testable Rust device model, paired Classic/BLE enumeration, current connection state, connected-only battery readings, live Windows Bluetooth device/radio watchers, and SQLite persistence for device metadata and selection. Pairing, networking, notifications, and transfer remain out of scope for these milestones.
 
 ## Technology
 
@@ -101,4 +101,4 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 ## Current status
 
-The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1, 1b, and the milestone 2 watcher implementation are on branch `phase-1`. The remaining connection-state hand checks are tracked in the development conversation. See [setup verification](docs/setup-verification.md) for the environment audit and milestone notes.
+The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1, 1b, 2, and 3 are on branch `phase-1`. The latest milestone adds versioned SQLite storage for device metadata and persisted selection while connection and battery values remain live-only. See [setup verification](docs/setup-verification.md) for environment and milestone notes.

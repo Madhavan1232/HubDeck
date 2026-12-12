@@ -1,4 +1,5 @@
 pub mod devices;
+pub mod storage;
 #[cfg(windows)]
 mod platform {
     pub mod windows_bluetooth;
@@ -8,6 +9,7 @@ use devices::{BluetoothPlatform, DeviceRegistry};
 use serde::Serialize;
 use std::sync::Arc;
 use tauri::Emitter;
+use tauri::Manager;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,16 +21,31 @@ struct DeviceListResponse {
 }
 
 #[tauri::command]
-async fn list_bluetooth_devices() -> Result<DeviceListResponse, String> {
+async fn list_bluetooth_devices(app: tauri::AppHandle) -> Result<DeviceListResponse, String> {
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Could not locate HubDeck app data directory: {error}"))?;
+    std::fs::create_dir_all(&app_data_dir)
+        .map_err(|error| format!("Could not create HubDeck app data directory: {error}"))?;
+    let database_path = app_data_dir.join("hubdeck.sqlite");
+
     #[cfg(windows)]
     let (registry, adapter_state) = {
         let platform = platform::windows_bluetooth::WindowsBluetoothPlatform;
         tauri::async_runtime::spawn_blocking(move || {
+            let mut store = storage::DeviceStore::open(database_path)?;
             let state = platform.adapter_state();
             if state != devices::BluetoothAdapterState::On {
-                return Ok((DeviceRegistry::default(), state));
+                return Ok::<(DeviceRegistry, devices::BluetoothAdapterState), String>((
+                    DeviceRegistry::default(),
+                    state,
+                ));
             }
-            DeviceRegistry::from_platform(&platform).map(|registry| (registry, state))
+            let mut registry = DeviceRegistry::from_platform(&platform)?;
+            store.save_devices(registry.devices())?;
+            registry.apply_saved_selections(&store.selected_device_ids()?);
+            Ok((registry, state))
         })
         .await
         .map_err(|error| format!("Bluetooth enumeration worker failed: {error}"))??

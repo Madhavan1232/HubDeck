@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize)]
@@ -200,6 +200,12 @@ impl DeviceRegistry {
             .filter(|device| device.connection_state == ConnectionState::Connected)
             .cloned()
             .collect()
+    }
+
+    pub fn apply_saved_selections(&mut self, selected_ids: &HashSet<DeviceId>) {
+        for device in &mut self.devices {
+            device.is_selected = selected_ids.contains(&device.id);
+        }
     }
 
     pub fn connection_logs(&self) -> Vec<DeviceConnectionLog> {

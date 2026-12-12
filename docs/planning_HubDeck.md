@@ -254,6 +254,9 @@ status rather than pretending the device is live.
     entries with a **New** label.
 -   Persist selection across restarts and retain it internally while a
     device is disconnected, so it returns selected when connected again.
+-   Store device identity, display metadata, and `is_selected` in local
+    SQLite with versioned migrations. Do not persist connection state or
+    battery readings; those values must be refreshed from Windows.
 -   The dashboard shows only devices that are both selected and currently
     connected.
 -   Display battery only for connected devices with a valid 0–100 value;
