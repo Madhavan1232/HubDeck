@@ -1,6 +1,6 @@
 # HubDeck
 
-HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. This repository currently contains a development scaffold and a temporary paired Bluetooth enumeration smoke test; production dashboard, pairing, networking, database, notification, and transfer features are not implemented.
+HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the initial Windows foundation milestone: a testable Rust device model, paired Classic/BLE enumeration, and explicit Windows connection state. Production dashboard, watchers, persistence, pairing, networking, notifications, and transfer features remain out of scope for this milestone.
 
 ## Technology
 
@@ -40,7 +40,7 @@ npm.cmd run tauri info
 npm.cmd run tauri dev
 ```
 
-The initial window is the temporary **HubDeck — Bluetooth Smoke Test**. It lists paired devices only; a paired device is not necessarily connected. Use **Refresh Devices** to repeat the Windows enumeration.
+The initial window is **HubDeck — Bluetooth Devices**. It lists paired devices and the separate connection state reported by Windows. Use **Refresh Devices** to repeat enumeration.
 
 ## Desktop tests and build
 
@@ -96,10 +96,9 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 - **Node/npm script policy:** use `npm.cmd` in PowerShell.
 - **Rust linker errors:** verify the Visual Studio Community C++ workload and MSVC target are installed.
 - **Android Java selection:** set `$env:JAVA_HOME = 'D:\AndroidStudio\jbr'` only in the build terminal.
-- **No Bluetooth devices:** an empty paired-device list is valid; pair a device in Windows Settings to verify real device names. The smoke test does not connect or scan nearby devices.
+- **No Bluetooth devices:** an empty paired-device list is valid. The current Phase 1 screen only enumerates paired endpoints; it does not pair, connect, or scan nearby devices. A status may show as unknown when Windows does not return its connection-state property for an endpoint.
 - **Android build status:** see [setup-verification.md](docs/setup-verification.md) for the observed build result and any remaining environment limitation.
 
 ## Current status
 
-Repository, desktop scaffold, and Android scaffold are present. Desktop React tests/build, Rust validation, Tauri window startup, and paired Bluetooth enumeration passed. Android Gradle configuration is blocked by Java directory writability checks in this execution environment; no APK was produced. No phone was connected. No production features have been started. See [setup verification](docs/setup-verification.md) for command results and remaining actions.
-
+The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestone 1 is in progress on branch `phase-1`. See [setup verification](docs/setup-verification.md) for the original environment audit and milestone notes.

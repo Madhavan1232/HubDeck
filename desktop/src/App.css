@@ -31,3 +31,9 @@ h2 { margin: 0; font-size: 21px; letter-spacing: -.02em; }
 .device-copy span { color: #91a0b2; font-size: 12px; }
 .footnote { margin: 17px 2px 0; color: #77869a; font-size: 12px; }
 @media (max-width: 640px) { .page { width: calc(100% - 32px); padding-top: 34px; } .header { align-items: flex-start; flex-direction: column; } }
+
+.state { margin-left: auto; padding: 7px 10px; border-radius: 999px; font-size: 12px; font-weight: 650; text-transform: capitalize; white-space: nowrap; }
+.state-connected { color: #b3f2ce; background: #173a2a; }
+.state-disconnected { color: #d1d8e2; background: #293442; }
+.state-unknown { color: #ffe0a5; background: #49391f; }
+.device-reason { color: #91a0b2; font-size: 11px; max-width: 240px; text-align: right; }

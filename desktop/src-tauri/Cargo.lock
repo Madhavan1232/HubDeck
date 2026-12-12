@@ -888,6 +888,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "windows",
+ "windows-collections",
  "windows-future",
 ]
 

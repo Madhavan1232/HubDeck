@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "HubDeck — Bluetooth Smoke Test",
+        "title": "HubDeck — Bluetooth Devices",
         "width": 980,
         "height": 720
       }

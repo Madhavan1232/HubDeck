@@ -120,3 +120,7 @@ Continue Phase 0 technical validation from the product plan after Android build/
 - [Android Gradle Plugin and API compatibility](https://developer.android.com/build/releases/about-agp)
 - [AGP 9.0.1 release reference](https://developer.android.com/build/releases/past-releases/agp-9-0-0-release-notes)
 
+
+## Phase 1 progress note
+
+On branch `phase-1`, the temporary paired-device verification command was replaced by a testable device model and Bluetooth platform trait. The live enumerator requests Windows' `System.Devices.Aep.IsConnected` property for paired Classic and BLE endpoints. If Windows does not return that property, the device remains visible with status `unknown` and a reason. This replaces the original smoke-test implementation documented above. Milestone 1 checks and commit are recorded in Git history.

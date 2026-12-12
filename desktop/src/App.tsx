@@ -3,14 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { displayDeviceName } from "./lib/deviceLabel";
 import "./App.css";
 
-type PairedBluetoothDevice = {
+type Device = {
   id: string;
   name: string;
-  transport: "Bluetooth Classic" | "Bluetooth Low Energy";
+  category: "mobile" | "wearable" | "audio" | "input" | "controller" | "other";
+  transports: ("bluetoothClassic" | "bluetoothLowEnergy")[];
+  paired: boolean;
+  connectionState: "connected" | "disconnected" | "unknown";
+  connectionStateReason: string | null;
+  isSelected: boolean;
 };
 
+type DeviceListResponse = { devices: Device[] };
+
 export default function App() {
-  const [devices, setDevices] = useState<PairedBluetoothDevice[]>([]);
+  const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -18,10 +25,10 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const pairedDevices = await invoke<PairedBluetoothDevice[]>("list_paired_bluetooth_devices");
-      setDevices(pairedDevices);
+      const result = await invoke<DeviceListResponse>("list_bluetooth_devices");
+      setDevices(result.devices);
     } catch (cause) {
-      setError(typeof cause === "string" ? cause : "Bluetooth enumeration failed. Check Windows Bluetooth settings and try again.");
+      setError(typeof cause === "string" ? cause : "Bluetooth enumeration failed. Check Windows Bluetooth settings and retry.");
     } finally {
       setLoading(false);
     }
@@ -35,27 +42,27 @@ export default function App() {
     <main className="page">
       <header className="header">
         <div>
-          <p className="eyebrow">Development environment validation</p>
-          <h1>HubDeck — Bluetooth Smoke Test</h1>
+          <p className="eyebrow">Phase 1 · Windows foundation</p>
+          <h1>HubDeck — Bluetooth Devices</h1>
         </div>
         <button className="refresh" type="button" onClick={() => void refreshDevices()} disabled={loading}>
           {loading ? "Refreshing…" : "Refresh Devices"}
         </button>
       </header>
 
-      <section className="panel" aria-labelledby="paired-devices-heading">
+      <section className="panel" aria-labelledby="bluetooth-devices-heading">
         <div className="panel-heading">
           <div>
             <p className="eyebrow">Windows Bluetooth</p>
-            <h2 id="paired-devices-heading">Paired Bluetooth Devices</h2>
+            <h2 id="bluetooth-devices-heading">Bluetooth Devices</h2>
           </div>
           {!loading && !error && <span className="count">{devices.length}</span>}
         </div>
 
-        {loading && <p className="status" role="status">Loading paired devices…</p>}
+        {loading && <p className="status" role="status">Loading Bluetooth devices…</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {!loading && !error && devices.length === 0 && (
-          <p className="empty">No paired Bluetooth devices were returned by Windows.</p>
+          <p className="empty">Windows returned no paired Bluetooth devices.</p>
         )}
         {!loading && !error && devices.length > 0 && (
           <ul className="device-list">
@@ -64,15 +71,22 @@ export default function App() {
                 <span className="device-mark" aria-hidden="true">B</span>
                 <span className="device-copy">
                   <strong>{displayDeviceName(device.name)}</strong>
-                  <span>{device.transport} · Paired</span>
+                  <span>{device.transports.join(" · ")}</span>
                 </span>
+                <span className={`state state-${device.connectionState}`}>
+                  {device.paired ? "Paired · " : ""}{device.connectionState}
+                </span>
+                {device.connectionState === "unknown" && device.connectionStateReason && (
+                  <span className="device-reason" title={device.connectionStateReason}>
+                    Status unavailable
+                  </span>
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
-      <p className="footnote">Temporary technical validation only. Paired state does not confirm an active connection.</p>
+      <p className="footnote">Paired state and active connection state are reported separately by Windows.</p>
     </main>
   );
 }
-
