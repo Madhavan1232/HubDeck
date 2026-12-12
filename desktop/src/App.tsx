@@ -18,6 +18,7 @@ type Device = {
 
 type DeviceListResponse = {
   devices: Device[];
+  newDeviceIds: string[];
   adapterState: "on" | "off" | "noAdapter" | "unavailable";
   emptyMessage: string;
 };
@@ -28,6 +29,8 @@ function transportLabel(transports: Device["transports"]): string {
 
 export default function App() {
   const [devices, setDevices] = useState<Device[]>([]);
+  const [newDeviceIds, setNewDeviceIds] = useState<Set<string>>(() => new Set());
+  const [updatingSelections, setUpdatingSelections] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [emptyMessage, setEmptyMessage] = useState("No connected devices");
@@ -38,6 +41,7 @@ export default function App() {
     try {
       const result = await invoke<DeviceListResponse>("list_bluetooth_devices");
       setDevices(result.devices);
+      setNewDeviceIds((previous) => new Set([...previous, ...result.newDeviceIds]));
       setEmptyMessage(result.emptyMessage);
     } catch (cause) {
       setError(typeof cause === "string" ? cause : "Bluetooth enumeration failed. Check Windows Bluetooth settings and retry.");
@@ -69,6 +73,23 @@ export default function App() {
       unlisten?.();
     };
   }, [refreshDevices]);
+
+  const updateSelection = async (device: Device, isSelected: boolean) => {
+    setUpdatingSelections((previous) => new Set(previous).add(device.id));
+    try {
+      await invoke("set_device_selected", { deviceId: device.id, isSelected });
+      setDevices((previous) => previous.map((entry) => entry.id === device.id ? { ...entry, isSelected } : entry));
+    } catch (cause) {
+      setError(typeof cause === "string" ? cause : "Could not save this device selection.");
+    } finally {
+      setUpdatingSelections((previous) => {
+        const next = new Set(previous);
+        next.delete(device.id);
+        return next;
+      });
+    }
+  };
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -83,9 +104,9 @@ export default function App() {
 
       <section className="hero" id="home">
         <div>
-          <p className="eyebrow">Your devices, at a glance</p>
-          <h1>Connected devices</h1>
-          <p className="hero-copy">See what’s connected to your Windows PC right now.</p>
+          <p className="eyebrow">YOUR DEVICE LIBRARY</p>
+          <h1>Manage devices</h1>
+          <p className="hero-copy">Choose which connected devices will appear on your dashboard.</p>
         </div>
         <button className="refresh-button" type="button" onClick={() => void refreshDevices()} disabled={loading}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 7.4A6.5 6.5 0 0 0 4.7 5.5L3 7.2M3.2 3.8v3.5h3.5M3.8 12.6a6.5 6.5 0 0 0 11.5 1.9l1.7-1.7m-.2 3.4v-3.5h-3.5" /></svg>
@@ -96,8 +117,8 @@ export default function App() {
       <section className="device-panel" aria-labelledby="device-panel-title">
         <div className="panel-heading">
           <div>
-            <span className="section-kicker">OVERVIEW</span>
-            <h2 id="device-panel-title">Bluetooth</h2>
+            <span className="section-kicker">CONNECTED RIGHT NOW</span>
+            <h2 id="device-panel-title">Your devices</h2>
           </div>
           <div className="device-count" aria-label={`${devices.length} connected devices`}>
             <span className={`count-dot${devices.length === 0 ? " is-idle" : ""}`} />{devices.length}<span className="count-caption">connected</span>
@@ -117,9 +138,21 @@ export default function App() {
           <ul className="device-list">
             {devices.map((device) => (
               <li className="device-card" key={device.id}>
+                <label className="selection-control" title={device.isSelected ? "Remove from dashboard" : "Add to dashboard"}>
+                  <input
+                    type="checkbox"
+                    checked={device.isSelected}
+                    disabled={updatingSelections.has(device.id)}
+                    aria-label={`${device.isSelected ? "Remove" : "Add"} ${displayDeviceName(device.name)} ${device.isSelected ? "from" : "to"} dashboard`}
+                    onChange={(event) => void updateSelection(device, event.currentTarget.checked)}
+                  />
+                </label>
                 <div className="device-icon" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 3v26l8-7-8-6 8-6-8-7ZM8 10l16 12M8 22l16-12" /></svg></div>
                 <div className="device-info">
-                  <h3>{displayDeviceName(device.name)}</h3>
+                  <div className="device-title-row">
+                    <h3>{displayDeviceName(device.name)}</h3>
+                    {newDeviceIds.has(device.id) && <span className="new-badge">New</span>}
+                  </div>
                   <p>{transportLabel(device.transports)}</p>
                 </div>
                 <span className="connected-badge"><span />Connected</span>
@@ -140,7 +173,7 @@ export default function App() {
             ))}
           </ul>
         )}
-        <div className="panel-footer"><span className="secure-mark">✓</span> Only devices connected right now are shown.</div>
+        <div className="panel-footer"><span className="secure-mark">✓</span> Only connected devices are listed. Your selections are saved for when they reconnect.</div>
       </section>
 
       <footer className="app-footer"><span>HubDeck</span><span>Windows foundation</span></footer>

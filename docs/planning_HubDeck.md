@@ -251,7 +251,7 @@ status rather than pretending the device is live.
 -   Show only devices confirmed connected in the current refresh; paired
     or previously connected devices are hidden.
 -   Let the user select devices with checkboxes and mark newly discovered
-    entries with a **New** label.
+    registry entries with a **New** label during the current app session.
 -   Persist selection across restarts and retain it internally while a
     device is disconnected, so it returns selected when connected again.
 -   Store device identity, display metadata, and `is_selected` in local

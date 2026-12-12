@@ -7,6 +7,7 @@ mod platform {
 
 use devices::{BluetoothPlatform, DeviceRegistry};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::Emitter;
 use tauri::Manager;
@@ -15,37 +16,49 @@ use tauri::Manager;
 #[serde(rename_all = "camelCase")]
 struct DeviceListResponse {
     devices: Vec<devices::Device>,
+    new_device_ids: Vec<devices::DeviceId>,
     diagnostics: Vec<devices::DeviceConnectionLog>,
     adapter_state: devices::BluetoothAdapterState,
     empty_message: String,
 }
 
-#[tauri::command]
-async fn list_bluetooth_devices(app: tauri::AppHandle) -> Result<DeviceListResponse, String> {
+fn device_database_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let app_data_dir = app
         .path()
         .app_data_dir()
         .map_err(|error| format!("Could not locate HubDeck app data directory: {error}"))?;
     std::fs::create_dir_all(&app_data_dir)
         .map_err(|error| format!("Could not create HubDeck app data directory: {error}"))?;
-    let database_path = app_data_dir.join("hubdeck.sqlite");
+    Ok(app_data_dir.join("hubdeck.sqlite"))
+}
+
+#[tauri::command]
+async fn list_bluetooth_devices(app: tauri::AppHandle) -> Result<DeviceListResponse, String> {
+    let database_path = device_database_path(&app)?;
 
     #[cfg(windows)]
-    let (registry, adapter_state) = {
+    let (registry, adapter_state, new_device_ids) = {
         let platform = platform::windows_bluetooth::WindowsBluetoothPlatform;
         tauri::async_runtime::spawn_blocking(move || {
             let mut store = storage::DeviceStore::open(database_path)?;
             let state = platform.adapter_state();
             if state != devices::BluetoothAdapterState::On {
-                return Ok::<(DeviceRegistry, devices::BluetoothAdapterState), String>((
-                    DeviceRegistry::default(),
-                    state,
-                ));
+                return Ok::<
+                    (
+                        DeviceRegistry,
+                        devices::BluetoothAdapterState,
+                        Vec<devices::DeviceId>,
+                    ),
+                    String,
+                >((DeviceRegistry::default(), state, Vec::new()));
             }
             let mut registry = DeviceRegistry::from_platform(&platform)?;
-            store.save_devices(registry.devices())?;
+            let new_device_ids = store
+                .save_devices(registry.devices())?
+                .into_iter()
+                .collect();
             registry.apply_saved_selections(&store.selected_device_ids()?);
-            Ok((registry, state))
+            Ok((registry, state, new_device_ids))
         })
         .await
         .map_err(|error| format!("Bluetooth enumeration worker failed: {error}"))??
@@ -57,6 +70,7 @@ async fn list_bluetooth_devices(app: tauri::AppHandle) -> Result<DeviceListRespo
 
     Ok(DeviceListResponse {
         devices: registry.connected_devices(),
+        new_device_ids,
         diagnostics: registry.connection_logs(),
         empty_message: if adapter_state == devices::BluetoothAdapterState::On
             && !registry.devices().is_empty()
@@ -67,6 +81,26 @@ async fn list_bluetooth_devices(app: tauri::AppHandle) -> Result<DeviceListRespo
         },
         adapter_state,
     })
+}
+
+#[tauri::command]
+async fn set_device_selected(
+    app: tauri::AppHandle,
+    device_id: String,
+    is_selected: bool,
+) -> Result<(), String> {
+    let database_path = device_database_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = storage::DeviceStore::open(database_path)?;
+        let id = devices::DeviceId(device_id);
+        if store.set_selected(&id, is_selected)? {
+            Ok(())
+        } else {
+            Err("The device is no longer in the saved registry".into())
+        }
+    })
+    .await
+    .map_err(|error| format!("Device selection worker failed: {error}"))?
 }
 
 #[tauri::command]
@@ -97,6 +131,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_bluetooth_devices,
+            set_device_selected,
             start_bluetooth_watchers
         ])
         .run(tauri::generate_context!())

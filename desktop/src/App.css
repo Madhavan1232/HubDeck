@@ -58,13 +58,19 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
 .device-count { display: inline-flex; align-items: center; gap: 9px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); background: var(--surface-raised); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .count-caption { color: var(--muted); font-size: 11px; font-weight: 500; }
 .device-list { display: grid; gap: 10px; margin: 0; padding: 18px 20px 4px; list-style: none; }
-.device-card { display: grid; grid-template-columns: 48px minmax(180px, 1fr) auto minmax(130px, 170px); align-items: center; gap: 15px; min-height: 89px; padding: 15px 17px; border: 1px solid var(--border-soft); border-radius: 14px; background: var(--surface-raised); transition: border-color .18s ease, background .18s ease, transform .18s ease; }
+.device-card { display: grid; grid-template-columns: 30px 48px minmax(160px, 1fr) auto minmax(130px, 170px); align-items: center; gap: 15px; min-height: 89px; padding: 15px 17px; border: 1px solid var(--border-soft); border-radius: 14px; background: var(--surface-raised); transition: border-color .18s ease, background .18s ease, transform .18s ease; }
 .device-card:hover { border-color: color-mix(in srgb, var(--accent) 46%, var(--border)); background: var(--surface-hover); transform: translateY(-1px); }
+.selection-control { display: grid; place-items: center; width: 28px; height: 36px; border-radius: 8px; cursor: pointer; }
+.selection-control input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent-strong); cursor: pointer; }
+.selection-control input:disabled { cursor: progress; opacity: .55; }
+.selection-control:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .device-icon, .empty-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border)); border-radius: 13px; color: var(--accent); background: var(--accent-wash); }
 .device-icon svg, .empty-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .device-info { min-width: 0; }
-.device-info h3 { margin: 0; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 650; letter-spacing: -.015em; text-overflow: ellipsis; white-space: nowrap; }
+.device-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.device-info h3 { min-width: 0; margin: 0; overflow: hidden; color: var(--text); font-size: 14px; font-weight: 650; letter-spacing: -.015em; text-overflow: ellipsis; white-space: nowrap; }
 .device-info p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+.new-badge { flex: 0 0 auto; padding: 3px 7px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 999px; color: var(--accent); background: var(--accent-wash); font-size: 9px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
 .connected-badge { display: inline-flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--green) 22%, transparent); border-radius: 999px; color: var(--green); background: var(--green-wash); font-size: 10px; font-weight: 700; white-space: nowrap; }
 .connected-badge span { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .battery-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -100,10 +106,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
   .device-panel { min-height: 330px; border-radius: 16px; }
   .panel-heading { padding: 20px; }
   .device-list { padding: 13px 12px 0; }
-  .device-card { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 11px; padding: 13px; }
+  .device-card { grid-template-columns: 27px 42px minmax(0, 1fr) auto; gap: 11px; padding: 13px; }
+  .selection-control { width: 26px; }
   .device-icon { width: 40px; height: 40px; }
-  .connected-badge { grid-column: 2; grid-row: 2; justify-self: start; }
-  .battery-value { grid-column: 3; grid-row: 1 / span 2; }
+  .device-info { grid-column: 3; grid-row: 1; }
+  .connected-badge { grid-column: 3; grid-row: 2; justify-self: start; }
+  .battery-value { grid-column: 4; grid-row: 1 / span 2; }
   .panel-footer { margin: 16px 20px 0; }
 }
 
@@ -111,10 +119,12 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
   .app-shell { width: calc(100% - 28px); }
   .platform-label { font-size: 0; }
   .platform-dot { width: 8px; height: 8px; }
-  .device-card { grid-template-columns: 38px minmax(0, 1fr); }
+  .device-card { grid-template-columns: 24px 36px minmax(0, 1fr); gap: 9px; }
+  .selection-control { grid-column: 1; grid-row: 1 / span 3; width: 22px; }
   .device-icon { width: 36px; height: 36px; }
-  .connected-badge { grid-column: 2; grid-row: 2; }
-  .battery-value { grid-column: 2; grid-row: 3; justify-content: flex-start; }
+  .device-info { grid-column: 3; grid-row: 1; }
+  .connected-badge { grid-column: 3; grid-row: 2; }
+  .battery-value { grid-column: 3; grid-row: 3; justify-content: flex-start; }
 }
 
 @media (prefers-reduced-motion: reduce) {

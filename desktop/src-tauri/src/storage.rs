@@ -55,12 +55,23 @@ impl DeviceStore {
 
     /// Saves observed identity and pairing fields without persisting live
     /// connection state or battery data, which would become stale.
-    pub fn save_devices(&mut self, devices: &[Device]) -> Result<(), String> {
+    pub fn save_devices(&mut self, devices: &[Device]) -> Result<HashSet<DeviceId>, String> {
         let transaction = self
             .connection
             .transaction()
             .map_err(|error| format!("Could not begin saving devices: {error}"))?;
+        let mut new_device_ids = HashSet::new();
         for device in devices {
+            let exists: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM devices WHERE id = ?1)",
+                    [&device.id.0],
+                    |row| row.get(0),
+                )
+                .map_err(|error| format!("Could not check device history: {error}"))?;
+            if !exists {
+                new_device_ids.insert(device.id.clone());
+            }
             let category = serde_json::to_string(&device.category)
                 .map_err(|error| format!("Could not encode device category: {error}"))?;
             let transports = serde_json::to_string(&device.transports)
@@ -87,7 +98,8 @@ impl DeviceStore {
         }
         transaction
             .commit()
-            .map_err(|error| format!("Could not commit saved devices: {error}"))
+            .map_err(|error| format!("Could not commit saved devices: {error}"))?;
+        Ok(new_device_ids)
     }
 
     pub fn set_selected(&self, device_id: &DeviceId, selected: bool) -> Result<bool, String> {
@@ -244,5 +256,19 @@ mod tests {
         assert!(store.set_selected(&id, true).unwrap());
         assert!(store.set_selected(&id, false).unwrap());
         assert!(!store.selected_device_ids().unwrap().contains(&id));
+    }
+
+    #[test]
+    fn only_first_observation_is_reported_as_new() {
+        let database = TemporaryDatabase::new();
+        let id = DeviceId("bluetooth-address:111122223333".into());
+        let mut store = DeviceStore::open(&database.0).unwrap();
+
+        let first_observation = store.save_devices(&[device(&id.0, "Headphones")]).unwrap();
+        assert!(first_observation.contains(&id));
+
+        let later_observation = store.save_devices(&[device(&id.0, "Headphones")]).unwrap();
+        assert!(!later_observation.contains(&id));
+        assert!(later_observation.is_empty());
     }
 }

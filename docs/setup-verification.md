@@ -138,3 +138,7 @@ Windows Settings was inspected for the requested OnePlus Nord Buds 2r comparison
 ## Phase 1 milestone 3 SQLite registry
 
 Added a versioned SQLite migration for device identity and metadata plus `is_selected`. Each refresh upserts observed paired-device records and reapplies saved selection. Disconnected devices remain in the registry so selection survives reconnects. Current connection state and battery readings are deliberately not stored. Rust unit tests cover migration idempotency, selection persistence across reopen and refresh, deselection, and exclusion of live fields. `cargo fmt --check`, `cargo test` (18 passed), `cargo clippy --all-targets -- -D warnings`, and `npm test -- --run` (2 passed) passed during this milestone.
+
+## Phase 1 milestone 4 Manage Devices
+
+The connected-only Manage Devices screen now provides a checkbox for each current device, persists selection through the SQLite command, and labels devices first discovered in the registry as **New** for the remainder of the current app session. The UI retains newly discovered IDs across refreshes so a paired device that connects later in the same session can still be marked **New**. Manual verification of selecting a device, restarting HubDeck, and confirming the checkbox remains selected is pending.
