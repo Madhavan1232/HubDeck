@@ -123,4 +123,10 @@ Continue Phase 0 technical validation from the product plan after Android build/
 
 ## Phase 1 progress note
 
-On branch `phase-1`, the temporary paired-device verification command was replaced by a testable device model and Bluetooth platform trait. The live enumerator requests Windows' `System.Devices.Aep.IsConnected` property for paired Classic and BLE endpoints. If Windows does not return that property, the device remains visible with status `unknown` and a reason. This replaces the original smoke-test implementation documented above. Milestone 1 checks and commit are recorded in Git history.
+On branch `phase-1`, the temporary paired-device verification command was replaced by a testable device model and Bluetooth platform trait. The live enumerator reads `BluetoothDevice.ConnectionStatus` / `BluetoothLEDevice.ConnectionStatus` and corroborates it with current PnP devnode state matched by Bluetooth address; it uses `System.Devices.Aep.IsConnected` only as a fallback. A stale AEP `Connected` value without a current device-node confirmation is reported as `unknown`, and conflicting live sources are also reported as `unknown`. This replaces the original smoke-test implementation documented above. Milestone 1 checks and commit are recorded in Git history.
+
+## Phase 1b battery note
+
+Battery readings are included only when the endpoint is connected. BLE uses an uncached GATT read of Battery Service `0x180F` / Battery Level `0x2A19`; Classic reads the undocumented Windows PnP property `{104EA319-6EE2-4701-BD47-8DDBF425BBE5}`, property 2, from present related nodes matched by Bluetooth address. The property access is isolated in the Windows Bluetooth platform implementation. Missing or invalid readings are reported as unavailable.
+
+Windows Settings was inspected for the requested OnePlus Nord Buds 2r comparison, but Bluetooth was turned off at that time, so Settings did not expose a battery percentage and no numeric comparison could be made.

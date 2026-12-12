@@ -1,6 +1,6 @@
 # HubDeck
 
-HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the initial Windows foundation milestone: a testable Rust device model, paired Classic/BLE enumeration, and explicit Windows connection state. Production dashboard, watchers, persistence, pairing, networking, notifications, and transfer features remain out of scope for this milestone.
+HubDeck is a Windows desktop and Android companion project for managing supported personal devices through documented Windows and Android APIs. The current `phase-1` branch contains the Windows foundation milestone: a testable Rust device model, paired Classic/BLE enumeration, Windows connection state, and connected-only battery readings. Production dashboard, watchers, persistence, pairing, networking, notifications, and transfer features remain out of scope for these milestones.
 
 ## Technology
 
@@ -40,7 +40,7 @@ npm.cmd run tauri info
 npm.cmd run tauri dev
 ```
 
-The initial window is **HubDeck — Bluetooth Devices**. It lists paired devices and the separate connection state reported by Windows. Use **Refresh Devices** to repeat enumeration.
+The initial window is **HubDeck — Bluetooth Devices**. It lists paired devices with the separate connection state reported by Windows. Battery percentage appears only for a connected device when Windows or an uncached BLE Battery Service read returns a valid value; otherwise it says **Battery unavailable**. Use **Refresh Devices** to repeat enumeration.
 
 ## Desktop tests and build
 
@@ -101,4 +101,4 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 ## Current status
 
-The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestone 1 is in progress on branch `phase-1`. See [setup verification](docs/setup-verification.md) for the original environment audit and milestone notes.
+The scaffold was committed to `main` as `4e0aed4`; Phase 1 milestones 1 and 1b are on branch `phase-1`. See [setup verification](docs/setup-verification.md) for the environment audit and milestone notes.

@@ -37,3 +37,4 @@ h2 { margin: 0; font-size: 21px; letter-spacing: -.02em; }
 .state-disconnected { color: #d1d8e2; background: #293442; }
 .state-unknown { color: #ffe0a5; background: #49391f; }
 .device-reason { color: #91a0b2; font-size: 11px; max-width: 240px; text-align: right; }
+.battery { color: #aab7c7; font-size: 12px; min-width: 125px; text-align: right; }

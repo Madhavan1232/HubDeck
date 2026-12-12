@@ -11,6 +11,7 @@ type Device = {
   paired: boolean;
   connectionState: "connected" | "disconnected" | "unknown";
   connectionStateReason: string | null;
+  batteryPercent: number | null;
   isSelected: boolean;
 };
 
@@ -75,6 +76,11 @@ export default function App() {
                 </span>
                 <span className={`state state-${device.connectionState}`}>
                   {device.paired ? "Paired · " : ""}{device.connectionState}
+                </span>
+                <span className="battery">
+                  {device.connectionState === "connected" && device.batteryPercent !== null
+                    ? `${device.batteryPercent}%`
+                    : "Battery unavailable"}
                 </span>
                 {device.connectionState === "unknown" && device.connectionStateReason && (
                   <span className="device-reason" title={device.connectionStateReason}>

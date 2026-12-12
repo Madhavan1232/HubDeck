@@ -41,6 +41,7 @@ pub struct Device {
     pub paired: bool,
     pub connection_state: ConnectionState,
     pub connection_state_reason: Option<String>,
+    pub battery_percent: Option<u8>,
     pub is_selected: bool,
 }
 
@@ -57,6 +58,9 @@ pub struct BluetoothObservation {
     pub paired: bool,
     pub connection_state: ConnectionState,
     pub connection_state_reason: Option<String>,
+    /// Raw platform reading. The registry validates this and only retains it
+    /// for connected devices.
+    pub battery_reading: Option<i32>,
 }
 
 /// Boundary around native Windows APIs so domain logic can be tested with fakes.
@@ -86,10 +90,17 @@ impl DeviceRegistry {
                         device.transports.push(observation.transport);
                     }
                     device.paired |= observation.paired;
+                    let observed_battery = usable_battery_percent(
+                        observation.connection_state,
+                        observation.battery_reading,
+                    );
                     device.connection_state = merge_connection_state(
                         device.connection_state,
                         observation.connection_state,
                     );
+                    if observed_battery.is_some() {
+                        device.battery_percent = observed_battery;
+                    }
                     if device.connection_state == ConnectionState::Unknown
                         && device.connection_state_reason.is_none()
                     {
@@ -107,6 +118,10 @@ impl DeviceRegistry {
                             paired: observation.paired,
                             connection_state: observation.connection_state,
                             connection_state_reason: observation.connection_state_reason,
+                            battery_percent: usable_battery_percent(
+                                observation.connection_state,
+                                observation.battery_reading,
+                            ),
                             is_selected: false,
                         },
                     );
@@ -133,6 +148,15 @@ impl DeviceRegistry {
             })
             .collect()
     }
+}
+
+fn usable_battery_percent(connection_state: ConnectionState, reading: Option<i32>) -> Option<u8> {
+    if connection_state != ConnectionState::Connected {
+        return None;
+    }
+    reading
+        .filter(|percent| (0..=100).contains(percent))
+        .map(|percent| percent as u8)
 }
 
 fn stable_device_id(observation: &BluetoothObservation) -> DeviceId {
@@ -184,6 +208,7 @@ mod tests {
             paired: true,
             connection_state,
             connection_state_reason: None,
+            battery_reading: None,
         }
     }
 
@@ -280,5 +305,61 @@ mod tests {
             ConnectionState::Unknown
         );
         assert!(registry.selected_connected().is_empty());
+    }
+
+    #[test]
+    fn missing_battery_is_unavailable() {
+        let registry = DeviceRegistry::from_observations(vec![observation(
+            "missing-battery",
+            None,
+            "Device",
+            BluetoothTransport::BluetoothClassic,
+            ConnectionState::Connected,
+        )]);
+        assert_eq!(registry.devices()[0].battery_percent, None);
+    }
+
+    #[test]
+    fn invalid_battery_values_are_unavailable() {
+        for reading in [-1, 101] {
+            let mut item = observation(
+                "invalid-battery",
+                None,
+                "Device",
+                BluetoothTransport::BluetoothLowEnergy,
+                ConnectionState::Connected,
+            );
+            item.battery_reading = Some(reading);
+            let registry = DeviceRegistry::from_observations(vec![item]);
+            assert_eq!(registry.devices()[0].battery_percent, None);
+        }
+    }
+
+    #[test]
+    fn disconnected_device_never_exposes_battery() {
+        let mut item = observation(
+            "disconnected-battery",
+            None,
+            "Device",
+            BluetoothTransport::BluetoothLowEnergy,
+            ConnectionState::Disconnected,
+        );
+        item.battery_reading = Some(72);
+        let registry = DeviceRegistry::from_observations(vec![item]);
+        assert_eq!(registry.devices()[0].battery_percent, None);
+    }
+
+    #[test]
+    fn accepts_valid_connected_battery_percentage() {
+        let mut item = observation(
+            "valid-battery",
+            None,
+            "Device",
+            BluetoothTransport::BluetoothLowEnergy,
+            ConnectionState::Connected,
+        );
+        item.battery_reading = Some(72);
+        let registry = DeviceRegistry::from_observations(vec![item]);
+        assert_eq!(registry.devices()[0].battery_percent, Some(72));
     }
 }
