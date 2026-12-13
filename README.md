@@ -27,14 +27,14 @@ See [the product plan](docs/planning_HubDeck.md) for product vision, architectur
 - Windows 11
 - Node.js 22.12 or later and npm
 - Rust stable with the MSVC toolchain, Visual Studio C++ workload, Windows SDK, and WebView2 Runtime
-- Android Studio and Android SDK; current project uses SDK 36 (already installed) and requires Android Studio bundled JDK 25 for Gradle
+- Android Studio with Android SDK 36 and its bundled JDK 25 configured as `JAVA_HOME`
 
 ## Desktop development
 
 From the repository root:
 
 ```powershell
-Set-Location 'D:\Personal Hobby Projects\HubDeck\desktop'
+Set-Location desktop
 npm.cmd install
 npm.cmd run tauri info
 npm.cmd run tauri dev
@@ -45,7 +45,7 @@ The app opens directly to its dashboard with Bluetooth, Wi-Fi, and USB tabs. It 
 ## Desktop tests and build
 
 ```powershell
-Set-Location 'D:\Personal Hobby Projects\HubDeck\desktop'
+Set-Location desktop
 npm.cmd test
 npm.cmd run build
 ```
@@ -53,7 +53,7 @@ npm.cmd run build
 Rust validation:
 
 ```powershell
-Set-Location 'D:\Personal Hobby Projects\HubDeck\desktop\src-tauri'
+Set-Location desktop\src-tauri
 cargo check
 cargo test
 cargo clippy
@@ -63,12 +63,11 @@ cargo tree
 
 ## Android setup and build
 
-`android/local.properties` is machine-specific and ignored by Git. It points to the installed SDK at `C:\Users\madha\AppData\Local\Android\Sdk`. In a PowerShell session, select Android Studio's bundled JDK without changing permanent Java settings:
+`android/local.properties` is machine-specific and ignored by Git. Android Studio creates it for your installed SDK. In a PowerShell session, set `JAVA_HOME` to Android Studio's bundled JDK path for your machine without changing permanent Java settings:
 
 ```powershell
-$env:JAVA_HOME = 'D:\AndroidStudio\jbr'
-$env:GRADLE_USER_HOME = 'D:\Personal Hobby Projects\HubDeck\work\gradle-home'
-Set-Location 'D:\Personal Hobby Projects\HubDeck\android'
+$env:JAVA_HOME = '<path to Android Studio bundled JDK>'
+Set-Location android
 .\gradlew.bat --version
 .\gradlew.bat assembleDebug
 .\gradlew.bat testDebugUnitTest
@@ -86,7 +85,7 @@ The app uses package `com.hubdeck.companion`, minimum SDK 29, and compile/target
 
 ```powershell
 $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
-& $adb install -r 'D:\Personal Hobby Projects\HubDeck\android\app\build\outputs\apk\debug\app-debug.apk'
+& $adb install -r '.\app\build\outputs\apk\debug\app-debug.apk'
 & $adb shell monkey -p com.hubdeck.companion 1
 & $adb shell dumpsys activity activities | Select-String 'com.hubdeck.companion'
 ```
@@ -95,7 +94,7 @@ $adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
 
 - **Node/npm script policy:** use `npm.cmd` in PowerShell.
 - **Rust linker errors:** verify the Visual Studio Community C++ workload and MSVC target are installed.
-- **Android Java selection:** set `$env:JAVA_HOME = 'D:\AndroidStudio\jbr'` only in the build terminal.
+- **Android Java selection:** set `$env:JAVA_HOME` to your Android Studio bundled JDK path only in the build terminal.
 - **No Bluetooth devices:** the screen shows only devices confirmed connected in the current read. Paired-only entries are hidden. HubDeck does not pair, connect, or scan for nearby devices. If the device-specific Windows object is unavailable, the current AEP `IsConnected` reading is used; old PnP and battery values never establish connection state.
 - **Android build status:** see [setup-verification.md](docs/setup-verification.md) for the observed build result and any remaining environment limitation.
 
